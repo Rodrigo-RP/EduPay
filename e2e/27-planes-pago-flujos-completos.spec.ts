@@ -181,7 +181,7 @@ test.describe("Planes de Pago — flujos completos con Neon", () => {
          FROM payment_plans pp WHERE pp.id=$1`,
       [fixture.modeAPlan, fixture.sourceCharge],
     );
-    expect(persisted.rows[0]).toMatchObject({ tipo_origen: "reestructuracion", total_adeudo_centavos: "120000", numero_pagos: 3, origen_estado: "cancelado", cuotas: 3 });
+    expect(persisted.rows[0]).toMatchObject({ tipo_origen: "reestructuracion", total_adeudo_centavos: "120000", numero_pagos: 3, origen_estado: "reestructurado", cuotas: 3 });
     await expect(page.getByText("Reestructuración", { exact: true }).last()).toBeVisible();
     await reloadPlanes(page);
     const reloadedCard = page.locator(`[data-plan-card="${fixture.modeAPlan}"]`);

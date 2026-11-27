@@ -236,9 +236,9 @@ describe("Planes de Pago — ADR-002", () => {
     const sumaCuotas = r.body.cuotas.reduce((a: number, c: any) => a + Number(c.monto_base_centavos), 0);
     expect(sumaCuotas).toBe(90_000);
 
-    // Charge original debe quedar cancelado
+    // Charge original debe quedar reestructurado (P4, Q-41)
     const orig = await pool.query(`SELECT estado FROM charges WHERE id = $1`, [chargeId]);
-    expect((orig.rows as any[])[0].estado).toBe("cancelado");
+    expect((orig.rows as any[])[0].estado).toBe("reestructurado");
 
     // Las cuotas nuevas deben tener plan_id correcto y estado pendiente
     for (const cuota of r.body.cuotas) {
@@ -268,9 +268,9 @@ describe("Planes de Pago — ADR-002", () => {
     // 60 000 / 3 = 20 000 por cuota → suma = 60 000
     expect(sumaCuotas).toBe(60_000);
 
-    // Charge original cancelado
+    // Charge original reestructurado (P4, Q-41)
     const orig = await pool.query(`SELECT estado FROM charges WHERE id = $1`, [chargeId]);
-    expect((orig.rows as any[])[0].estado).toBe("cancelado");
+    expect((orig.rows as any[])[0].estado).toBe("reestructurado");
   });
 
   // ── Modo A — charge de otro tenant → 403 ────────────────────────────────
@@ -754,9 +754,9 @@ describe("Planes de Pago — ADR-002", () => {
     }, token);
     expect(rCreate.status).toBe(200);
 
-    // Verificar que el charge original quedó cancelado
+    // Verificar que el charge original quedó reestructurado (P4, Q-41)
     const chOrig = await pool.query(`SELECT estado FROM charges WHERE id = $1`, [chargeId]);
-    expect((chOrig.rows as any[])[0].estado).toBe("cancelado");
+    expect((chOrig.rows as any[])[0].estado).toBe("reestructurado");
 
     // Simular SPEI tardío: insertar bank_transaction pendiente con mismo monto
     const btR = await pool.query(

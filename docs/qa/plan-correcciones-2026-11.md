@@ -141,6 +141,29 @@ Detalle original del paquete:
 
 ### P4. Recargos y convenios
 
+**Estado: implementado el 27-nov-2026, pendiente de tu commit.** Decisiones de Karla: los cargos originales de un convenio quedan `reestructurado`, y el recargo se sigue calculando sobre el monto base (sin cambio).
+
+Qué cambió:
+- **Q-40:** `surcharge-accrual.ts` ya trata como elegibles los cargos `parcial` (el candidato y la validación). El recargo inicial se calcula sobre lo que falta por pagar (base menos aplicado), como ya hacía el código para ese caso: con 100000 vencidos y 20000 pagados, un 10% da 8000.
+- **Q-41, estado:** al crear un convenio de reestructuración (modo A), los cargos originales pasan a `reestructurado` y no a `cancelado`. Sin migración (`estado` es texto libre). El nombre de la acción de auditoría `charge_cancelado_por_plan` no se cambió para no romper la bitácora existente.
+- **Q-41, ciclo escolar:** las cuotas heredan el ciclo del cargo origen más reciente; si no hay, y en el modo B (acuerdo a futuro), se deriva de la fecha de inicio (agosto a julio, `schoolCycleForDate`).
+- **Efecto en reportes y saldos:** `reestructurado` se excluye ahora donde solo se excluía `cancelado`: reporte de cobranza (dos consultas), reporte financiero (total facturado), antigüedad de saldos, estado de cuenta de familia, opciones de pago manual y auto-match de conciliación. `chargeBalance` y los créditos de familia ya lo trataban como saldo cero.
+- `pagar-manual` rechaza un cargo `reestructurado` con 422 (igual que uno cancelado): se cobran sus cuotas.
+
+Cambios de contrato que conviene saber:
+- Cuatro pruebas existentes afirmaban `cancelado` en el cargo original; ahora afirman `reestructurado`: `planes-pago.test.ts` (3), `planes-pago-hardening.test.ts` (1) y `e2e/27-planes-pago-flujos-completos.spec.ts` (1). No cambié las aserciones sobre las cuotas canceladas por cancelar un plan, que siguen `cancelado`.
+- Los cargos originales ya convertidos antes de este cambio (si los hubo) siguen como `cancelado`. No hay migración de datos; con los datos de producción que dices (sin pagos) no debería haber convenios.
+
+Verificación: `server/tests/convenio-recargo-integrity.test.ts` (3 pruebas); la de recargo con pago parcial falla con el código anterior (`expected 1 to be 2`) y pasa con el nuevo. `server/tests` completo: 1522 pasan; los únicos que no cargan son los 2 archivos sin `DATABASE_URL` en mi shell. Seguridad: 52 archivos y 1349 pruebas. `tsc` sin errores. e2e de planes de pago y caja (09, 24, 27): 10 de 10. `qa/fase4-dinero`: 34 pasan y 2 fallan, de otros paquetes (C-H10 y Q-15).
+
+Pendiente o no verificado de P4:
+- **El listado de morosos (`/api/admin/cargos/morosos`) sigue considerando solo `pendiente`**: omite vencidos con pago parcial. Es un tema de carteras y reportes (P8); no lo toqué.
+- Otras consultas que cuentan adeudo con listas positivas de estado (`pendiente`, `parcial`) ya excluyen `reestructurado` por construcción; no auditoré las 30 menciones de `cancelado` una por una, solo las negativas que encontré con búsqueda.
+- El recargo de un cargo con beca sigue calculándose sobre el monto base (decisión confirmada, sin cambio).
+- No revisé a mano las pantallas de convenios ni cómo muestran el estado `reestructurado`; la interfaz no tiene etiqueta propia para ese estado.
+
+Detalle original del paquete:
+
 | | |
 |---|---|
 | Defectos | Q-40 (un cargo vencido con pago parcial no recibe recargo), Q-41 (los cargos de un convenio quedan `cancelado` y las cuotas sin ciclo escolar) |

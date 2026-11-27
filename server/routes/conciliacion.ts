@@ -731,7 +731,7 @@ export function registerConciliacionRoutes(app: Express): void {
           `SELECT c.id FROM charges c
            JOIN students s ON s.id = c.student_id
            WHERE c.id = $1 AND s.id = $2 AND s.campus_id = $3
-             AND c.estado NOT IN ('pagado','cancelado')`,
+             AND c.estado NOT IN ('pagado','cancelado','reestructurado')`,
           [chargeIdOverride, estudiante_id, campusId]
         );
         chargeId = (explicitRow.rows as any[])[0]?.id;
@@ -741,7 +741,7 @@ export function registerConciliacionRoutes(app: Express): void {
           `SELECT c.id FROM charges c
            JOIN students s ON s.id = c.student_id
            WHERE s.id = $1 AND s.campus_id = $2
-             AND c.estado NOT IN ('pagado','cancelado')
+             AND c.estado NOT IN ('pagado','cancelado','reestructurado')
            ORDER BY c.fecha_vencimiento ASC LIMIT 1`,
           [estudiante_id, campusId]
         );

@@ -276,7 +276,7 @@ describe("Planes de Pago — hardening de concurrencia y aislamiento", () => {
 
     const charge = await pool.query(`SELECT estado FROM charges WHERE id = $1`, [chargeId]);
     if (reestructurar.status === 200) {
-      expect((charge.rows[0] as any).estado).toBe("cancelado");
+      expect((charge.rows[0] as any).estado).toBe("reestructurado");
       expect(pagar.status).toBe(422);
     } else {
       expect(reestructurar.status).toBe(422);

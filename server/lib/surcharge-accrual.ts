@@ -142,7 +142,8 @@ async function applyForCharge(
       await client.query("ROLLBACK");
       return { updated: false, periodCount: 0, reason: "cargo_fuera_de_alcance" };
     }
-    if (charge.estado !== "pendiente" || charge.es_adeudo_migrado) {
+    // Q-40: un cargo con pago parcial sigue vencido y debe recibir recargo (sobre lo que falta por pagar).
+    if (!["pendiente", "parcial"].includes(String(charge.estado)) || charge.es_adeudo_migrado) {
       await client.query("ROLLBACK");
       return { updated: false, periodCount: 0, reason: "cargo_no_elegible" };
     }
@@ -355,7 +356,7 @@ export async function applyMonthlySurcharges(
         AND counts.count = 1
       WHERE s.campus_id = $1
         AND c.tenant_id = $2
-        AND c.estado = 'pendiente'
+        AND c.estado IN ('pendiente', 'parcial')
         AND c.fecha_vencimiento < $3::date
         AND NOT COALESCE(c.es_adeudo_migrado, false)
       ORDER BY c.id`,

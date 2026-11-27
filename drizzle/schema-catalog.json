@@ -3040,6 +3040,18 @@
     },
     {
       "schema_name": "public",
+      "table_name": "charges",
+      "name": "periodo",
+      "position": 19,
+      "type": "character varying(40)",
+      "not_null": false,
+      "default_value": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "collation": "default"
+    },
+    {
+      "schema_name": "public",
       "table_name": "collection_activities",
       "name": "id",
       "position": 1,
@@ -14185,6 +14197,12 @@
       "table_name": "charges",
       "name": "charges_pkey",
       "definition": "CREATE UNIQUE INDEX charges_pkey ON public.charges USING btree (id)"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "charges",
+      "name": "charges_student_concept_periodo_unique",
+      "definition": "CREATE UNIQUE INDEX charges_student_concept_periodo_unique ON public.charges USING btree (student_id, concept_id, periodo) WHERE ((periodo IS NOT NULL) AND ((estado)::text <> 'cancelado'::text))"
     },
     {
       "schema_name": "public",

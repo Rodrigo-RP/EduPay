@@ -18,7 +18,7 @@ import { SCHOOL_TODAY_SQL } from "@shared/school-date";
  *   91_120        91 ≤ d ≤ 120
  *   mas_120       d > 120  (≥ 121)
  *
- * Solo se incluyen cargos con estado NOT IN ('pagado', 'cancelado').
+ * Solo se incluyen cargos con estado NOT IN ('pagado', 'cancelado', 'reestructurado').
  * Saldo pendiente: total neto − pagos aplicados vía payment_applications.
  *
  * Filtros:
@@ -162,7 +162,7 @@ async function fetchAntiguedadData(
         AND p.estado = 'exitoso'
     ) pagado ON true
     WHERE s.campus_id = $1
-      AND c.estado NOT IN ('pagado', 'cancelado')
+      AND c.estado NOT IN ('pagado', 'cancelado', 'reestructurado')
       ${extraWhere}
     ORDER BY dias_vencido DESC, s.nombre_completo
     LIMIT 5000

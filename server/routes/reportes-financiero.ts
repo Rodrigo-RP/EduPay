@@ -197,7 +197,7 @@ export function registerReportesFinancieroRoutes(app: Express): void {
            FROM charges  c
            JOIN students s ON s.id = c.student_id
            WHERE s.campus_id = $1
-             AND c.estado != 'cancelado'
+             AND c.estado NOT IN ('cancelado', 'reestructurado')
              ${arWhere}`,
           arParams,
         ),

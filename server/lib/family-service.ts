@@ -197,7 +197,7 @@ async function assertNoFamilyDebt(client: DbClient, familyId: number, actor: Fam
     `SELECT c.id FROM charges c JOIN students s ON s.id=c.student_id
      JOIN family_students fs ON fs.student_id=s.id
      WHERE fs.family_id=$1 AND c.tenant_id=$2 AND s.campus_id=$3
-       AND c.estado NOT IN ('cancelado','condonado')
+       AND c.estado NOT IN ('cancelado','condonado','reestructurado')
      ORDER BY c.id FOR UPDATE OF c`,
     [familyId, actor.tenantId, actor.campusId],
   );

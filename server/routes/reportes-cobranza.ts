@@ -30,7 +30,7 @@ import { SCHOOL_TODAY_SQL } from "@shared/school-date";
  *   vía payment_applications, no solo el campo estado del cargo.
  *
  * dias_vencido:
- *   CURRENT_DATE - fecha_vencimiento, solo cuando estado NOT IN ('pagado','cancelado')
+ *   CURRENT_DATE - fecha_vencimiento, solo cuando estado NOT IN ('pagado','cancelado','reestructurado')
  *   y fecha_vencimiento < CURRENT_DATE. Cero en cualquier otro caso.
  *
  * Cargos con estado='cancelado' se excluyen siempre.
@@ -137,7 +137,7 @@ function buildCobranzaQuery(
       c.estado,
       CASE
         WHEN c.fecha_vencimiento < ${SCHOOL_TODAY_SQL}
-         AND c.estado NOT IN ('pagado', 'cancelado')
+         AND c.estado NOT IN ('pagado', 'cancelado', 'reestructurado')
         THEN (${SCHOOL_TODAY_SQL} - c.fecha_vencimiento::date)::int
         ELSE 0
       END                                                                       AS dias_vencido
@@ -156,7 +156,7 @@ function buildCobranzaQuery(
     ) pagado ON true
 
     WHERE s.campus_id = $1
-      AND c.estado != 'cancelado'
+      AND c.estado NOT IN ('cancelado', 'reestructurado')
       ${whereExtra}
     ORDER BY c.fecha_vencimiento ASC NULLS LAST, s.nombre_completo
     LIMIT 5000

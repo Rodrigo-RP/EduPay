@@ -679,6 +679,10 @@ export function registerChargesRoutes(app: Express): void {
           await client.query("ROLLBACK");
           return res.status(422).json({ message: "No se puede pagar un cargo cancelado" });
         }
+        if (charge.estado === "reestructurado") {
+          await client.query("ROLLBACK");
+          return res.status(422).json({ message: "No se puede pagar un cargo reestructurado en un convenio; se cobran sus cuotas" });
+        }
 
         const saldoRes = await client.query(
           `SELECT COALESCE(SUM(pa.amount_centavos), 0) AS aplicado

@@ -42,3 +42,9 @@ export async function studentsWithPeriodCharge(db: Queryable, conceptId: number,
 export function isPeriodDuplicate(error: any): boolean {
   return error?.code === "23505" && String(error?.constraint ?? "") === "charges_student_concept_periodo_unique";
 }
+
+/** Ciclo escolar ("2026-2027") que corresponde a una fecha ISO: de agosto a julio. */
+export function schoolCycleForDate(isoDate: string): string {
+  const [year, month] = isoDate.slice(0, 10).split("-").map(Number);
+  return month >= 8 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
+}

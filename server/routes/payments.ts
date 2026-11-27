@@ -55,7 +55,7 @@ export function registerPaymentRoutes(app: Express): void {
          LEFT JOIN payment_applications pa ON pa.charge_id = c.id
          WHERE s.campus_id = $1
            AND c.tenant_id = $2
-           AND c.estado NOT IN ('pagado', 'cancelado')
+           AND c.estado NOT IN ('pagado', 'cancelado', 'reestructurado')
          GROUP BY s.id, c.id, co.id
          HAVING ROUND(c.monto_base_centavos * (1 - COALESCE(c.beca_aplicada, 0)::numeric / 100))
               + COALESCE(c.recargo_aplicado_centavos, 0)

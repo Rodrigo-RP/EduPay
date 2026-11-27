@@ -1,4 +1,5 @@
 import { SCHOOL_TODAY_SQL, schoolDateSQL } from "@shared/school-date";
+import { schoolCycleForDate } from "../lib/charge-period";
 import { familyNumber } from "../lib/family-service";
 import type { Express } from "express";
 import { centavos, FinancialInputError, installments, isoFinancialDate, monthlyDueDate, splitInstallments } from "../lib/financial-input";
@@ -39,6 +40,7 @@ async function generarCuotaCharges(
     plan: any; studentId: number; conceptId: number;
     totalAdeudo: number; montoInicial: number;
     numeroPagos: number; frecuencia: string; fechaInicio: string; tenantId: number;
+    cicloEscolar: string;
   }
 ): Promise<any[]> {
   const amounts = splitInstallments(opts.totalAdeudo, opts.montoInicial, opts.numeroPagos);
@@ -49,10 +51,10 @@ async function generarCuotaCharges(
     const r = await client.query(
       `INSERT INTO charges
          (tenant_id, student_id, concept_id, plan_id,
-          fecha_emision, fecha_vencimiento, monto_base_centavos, estado)
-       VALUES ($1,$2,$3,$4, ${SCHOOL_TODAY_SQL},$5,$6,'pendiente') RETURNING *`,
+          fecha_emision, fecha_vencimiento, monto_base_centavos, estado, ciclo_escolar)
+       VALUES ($1,$2,$3,$4, ${SCHOOL_TODAY_SQL},$5,$6,'pendiente',$7) RETURNING *`,
       [opts.tenantId, opts.studentId, opts.conceptId, opts.plan.id,
-       dueDate, monto]
+       dueDate, monto, opts.cicloEscolar]
     );
     cuotas.push((r.rows as any[])[0]);
   }
@@ -293,7 +295,8 @@ export function registerMiscRoutes(app: Express): void {
           plan = (planRow.rows as any[])[0];
 
           const cancelados = await client.query(
-            `UPDATE charges SET estado = 'cancelado', updated_at = NOW()
+            // Q-41: los cargos originales quedan 'reestructurado' (no 'cancelado'): su saldo pasó a las cuotas del convenio.
+            `UPDATE charges SET estado = 'reestructurado', updated_at = NOW()
              WHERE id = ANY($1)
                AND tenant_id = $2
                AND estado IN ('pendiente', 'parcial')
@@ -305,10 +308,17 @@ export function registerMiscRoutes(app: Express): void {
             throw new Error("Los cargos cambiaron de estado durante la reestructuración");
           }
 
+          // Q-41: las cuotas heredan el ciclo escolar del cargo origen más reciente (o el de la fecha de inicio).
+          const cicloOrigen = await client.query(
+            `SELECT ciclo_escolar FROM charges WHERE id = ANY($1) AND ciclo_escolar IS NOT NULL
+              ORDER BY fecha_vencimiento DESC, id DESC LIMIT 1`,
+            [charge_ids],
+          );
           cuotas = await generarCuotaCharges(client, {
             plan, studentId: resolvedStudentId, conceptId: conceptoId,
             totalAdeudo, montoInicial, numeroPagos: Number(numero_pagos),
             frecuencia, fechaInicio: fecha_inicio, tenantId,
+            cicloEscolar: (cicloOrigen.rows as any[])[0]?.ciclo_escolar ?? schoolCycleForDate(fecha_inicio),
           });
 
           await client.query('COMMIT');
@@ -398,6 +408,7 @@ export function registerMiscRoutes(app: Express): void {
           plan: planB, studentId: student.id, conceptId: concept.id,
           totalAdeudo: totalAdeudoB, montoInicial: montoInicialB,
           numeroPagos: Number(numero_pagos), frecuencia, fechaInicio: fecha_inicio, tenantId,
+          cicloEscolar: schoolCycleForDate(fecha_inicio),
         });
 
         await clientB.query('COMMIT');

@@ -12,6 +12,7 @@ import { MODULES, ACTIONS } from "@shared/permissions";
 import { students, guardians, student_guardian, charges, payments, concepts, scholarships, invoices, institutional_info, institutional_credentials, payment_due_dates, payment_surcharge_rules } from "@shared/schema";
 import { insertInstitutionalInfoSchema } from "@shared/schema";
 import { getAcademicLevel } from "@shared/academic-levels";
+import { pickStudentCreateFields, STUDENT_PUBLIC_COLUMNS_SQL } from "../lib/student-input";
 import { seedAdmissionsData } from "../seed-admissions-data";
 import * as XLSX from "xlsx";
 import { z } from "zod/v4";
@@ -138,7 +139,7 @@ async function getStudentInCurrentScope(studentId: number, user: any): Promise<a
     return undefined;
   }
   const result = await pool.query(
-    `SELECT * FROM students WHERE id = $1 AND campus_id = $2 AND tenant_id = $3 LIMIT 1`,
+    `SELECT ${STUDENT_PUBLIC_COLUMNS_SQL} FROM students WHERE id = $1 AND campus_id = $2 AND tenant_id = $3 LIMIT 1`,
     [studentId, campusId, tenantId],
   );
   return result.rows[0];
@@ -407,7 +408,7 @@ export function registerAdminRoutes(app: Express): void {
       }
 
       const students = await pool.query(
-        `SELECT * FROM students WHERE campus_id = $1 AND tenant_id = $2`,
+        `SELECT ${STUDENT_PUBLIC_COLUMNS_SQL} FROM students WHERE campus_id = $1 AND tenant_id = $2`,
         [campusId, tenantId],
       );
       res.json(students.rows);
@@ -692,8 +693,9 @@ export function registerAdminRoutes(app: Express): void {
       if (!hasPermissionForUser(user, MODULES.STUDENTS, ACTIONS.CREATE)) {
         return res.status(403).json({ message: "Sin permisos para crear alumnos" });
       }
-      const studentData = req.body;
-      
+      // Q-20: lista blanca de columnas; id, username y password_hash del cuerpo se descartan.
+      const studentData: any = pickStudentCreateFields(req.body);
+
       // campus_id y tenant_id SIEMPRE se derivan del JWT, nunca del body del request
       studentData.campus_id = user.campus_id;
       studentData.tenant_id = user.tenant_id;
@@ -787,7 +789,7 @@ export function registerAdminRoutes(app: Express): void {
       );
 
       const updated = await pool.query(
-        `SELECT * FROM students WHERE id = $1`,
+        `SELECT ${STUDENT_PUBLIC_COLUMNS_SQL} FROM students WHERE id = $1`,
         [studentId]
       );
       res.json(updated.rows[0]);

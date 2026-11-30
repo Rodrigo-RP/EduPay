@@ -28,8 +28,11 @@ import {
 import { transition, InvalidStateTransitionError, type StateMachineEntity } from "./state-machines";
 import { db, pool } from "./db";
 import { normalizeGuardianEmail } from "./lib/guardian-contact";
-import { eq, and, desc, sql, inArray } from "drizzle-orm";
+import { eq, and, desc, sql, inArray, getTableColumns } from "drizzle-orm";
 import bcrypt from "bcrypt";
+
+/** Alumno sin credenciales: lo que puede salir hacia el navegador (Q-49). */
+export type StudentPublic = Omit<Student, "username" | "password_hash">;
 
 export interface IStorage {
   // Authentication
@@ -62,7 +65,7 @@ export interface IStorage {
 
   // Tenant-scoped lookups (primary security layer — always prefer over unscoped)
   getGuardianScoped(id: number, tenantId: number): Promise<Guardian | undefined>;
-  getStudentScoped(id: number, tenantId: number): Promise<Student | undefined>;
+  getStudentScoped(id: number, tenantId: number): Promise<StudentPublic | undefined>;
   getChargeScoped(id: number, tenantId: number): Promise<Charge | undefined>;
   getConceptScoped(id: number, tenantId: number): Promise<Concept | undefined>;
   /** Verifica que un campus pertenece al tenant indicado. Retorna undefined si no. */
@@ -105,7 +108,7 @@ export interface IStorage {
   
   // Student operations
   getStudentsByGuardian(guardianId: number): Promise<(Student & { campus: Campus })[]>;
-  getStudentsByCampus(campusId: number): Promise<Student[]>;
+  getStudentsByCampus(campusId: number): Promise<StudentPublic[]>;
   createStudent(student: InsertStudent): Promise<Student>;
   
   // Concept operations
@@ -115,7 +118,7 @@ export interface IStorage {
   // Charge operations
   getChargesByStudent(studentId: number): Promise<(Charge & { concept: Concept })[]>;
   getChargesByCampus(campusId: number): Promise<(Charge & { concept: Concept })[]>;
-  getPendingChargesByGuardian(guardianId: number): Promise<(Charge & { student: Student; concept: Concept })[]>;
+  getPendingChargesByGuardian(guardianId: number): Promise<(Charge & { student: StudentPublic; concept: Concept })[]>;
   createCharge(charge: InsertCharge): Promise<Charge>;
   /** Valida transición de estado (state machine), actualiza y emite audit_log. Atómico con SELECT FOR UPDATE. */
   updateChargeStatus(
@@ -216,6 +219,15 @@ export interface IStorage {
   deleteSurchargeRule(id: number): Promise<boolean>;
 }
 
+/** Columnas de `students` sin credenciales: `username` y `password_hash` nunca viajan al navegador (Q-49). */
+const { username: _studentUsername, password_hash: _studentPasswordHash, ...studentPublicColumns } = getTableColumns(students);
+
+/** Quita `username` y `password_hash` de una fila completa de `students` antes de enviarla al navegador (Q-49). */
+function stripStudentCredentials(row: any): StudentPublic {
+  const { username: _username, password_hash: _passwordHash, ...safe } = row ?? {};
+  return safe as StudentPublic;
+}
+
 export class DatabaseStorage implements IStorage {
   async getUser(id: number): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
@@ -279,8 +291,8 @@ export class DatabaseStorage implements IStorage {
    * Versión segura de getStudent que verifica la pertenencia al tenant.
    * Retorna undefined si el alumno no pertenece al tenant indicado.
    */
-  async getStudentScoped(id: number, tenantId: number): Promise<Student | undefined> {
-    const [student] = await db.select().from(students)
+  async getStudentScoped(id: number, tenantId: number): Promise<StudentPublic | undefined> {
+    const [student] = await db.select(studentPublicColumns).from(students)
       .where(and(eq(students.id, id), eq(students.tenant_id, tenantId)));
     return student || undefined;
   }
@@ -431,8 +443,8 @@ export class DatabaseStorage implements IStorage {
       .where(eq(student_guardian.guardian_id, guardianId)) as any;
   }
 
-  async getStudentsByCampus(campusId: number): Promise<Student[]> {
-    return await db.select().from(students).where(eq(students.campus_id, campusId));
+  async getStudentsByCampus(campusId: number): Promise<StudentPublic[]> {
+    return await db.select(studentPublicColumns).from(students).where(eq(students.campus_id, campusId));
   }
 
   async createStudent(student: InsertStudent): Promise<Student> {
@@ -609,7 +621,7 @@ export class DatabaseStorage implements IStorage {
     }
   }
 
-  async getPendingChargesByGuardian(guardianId: number): Promise<(Charge & { student: Student; concept: Concept })[]> {
+  async getPendingChargesByGuardian(guardianId: number): Promise<(Charge & { student: StudentPublic; concept: Concept })[]> {
     return await db
       .select({
         id: charges.id,
@@ -631,7 +643,7 @@ export class DatabaseStorage implements IStorage {
         periodo: charges.periodo,
         created_at: charges.created_at,
         updated_at: charges.updated_at,
-        student: students,
+        student: studentPublicColumns,
         concept: concepts,
       })
       .from(charges)
@@ -799,7 +811,7 @@ export class DatabaseStorage implements IStorage {
       charge: {
         ...row.charges,
         concept: row.concepts,
-        student: row.students
+        student: stripStudentCredentials(row.students)
       }
     })) as any;
   }
@@ -819,7 +831,7 @@ export class DatabaseStorage implements IStorage {
       charge: {
         ...row.charges,
         concept: row.concepts,
-        student: row.students
+        student: stripStudentCredentials(row.students)
       }
     })) as any;
   }

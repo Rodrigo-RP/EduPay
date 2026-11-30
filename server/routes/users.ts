@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { isValidEmail, isValidStaffPassword, STAFF_PASSWORD_MESSAGE } from "../lib/password-policy";
 import { authorizeUserCreation, authorizeUserMutation, userInSessionScope, userUpdateData } from "../lib/user-authorization";
 import crypto from "node:crypto";
 import bcrypt from "bcrypt";
@@ -113,6 +114,10 @@ export function registerUserRoutes(app: Express): void {
       )) {
         return res.status(400).json({ message: "Elige una contraseña distinta de la temporal, de al menos 12 caracteres y máximo 72 bytes." });
       }
+      // Q-03: también el cambio voluntario cumple la política (antes aceptaba hasta un carácter).
+      if (!isValidStaffPassword(newPassword)) {
+        return res.status(400).json({ message: STAFF_PASSWORD_MESSAGE });
+      }
       
       // Hash new password
       const hashedPassword = await bcrypt.hash(newPassword, 10);
@@ -162,8 +167,19 @@ export function registerUserRoutes(app: Express): void {
 
       const { nombre_completo, email, telefono, foto_url } = req.body;
       const updates: any = {};
-      if (nombre_completo !== undefined) updates.nombre_completo = nombre_completo;
-      if (email !== undefined) updates.email = email;
+      if (nombre_completo !== undefined) {
+        if (typeof nombre_completo !== "string" || !nombre_completo.trim() || nombre_completo.length > 255) {
+          return res.status(400).json({ message: "El nombre no puede quedar vacío" });
+        }
+        updates.nombre_completo = nombre_completo.trim();
+      }
+      // Q-51: el correo es el usuario de acceso del tutor; vacío o sin formato lo dejaría sin poder entrar (antes: 200 o 500).
+      if (email !== undefined) {
+        if (!isValidEmail(email)) return res.status(400).json({ message: "El correo no tiene un formato válido" });
+        const taken = await pool.query(`SELECT 1 FROM guardians WHERE lower(email) = lower($1) AND id <> $2 AND tenant_id = $3 LIMIT 1`, [email, guardianId, tenantId]);
+        if (taken.rows.length) return res.status(409).json({ message: "Ese correo ya está registrado por otro tutor" });
+        updates.email = email;
+      }
       if (telefono !== undefined) updates.telefono = telefono;
       if (foto_url !== undefined) updates.foto_url = foto_url;
       
@@ -263,6 +279,18 @@ export function registerUserRoutes(app: Express): void {
         });
       }
       
+      // Q-02: correo con forma válida, contraseña con la política del personal y correo no repetido (antes: 500).
+      if (!isValidEmail(email)) {
+        return res.status(400).json({ message: "El correo no tiene un formato válido" });
+      }
+      if (!isValidStaffPassword(password_hash)) {
+        return res.status(400).json({ message: STAFF_PASSWORD_MESSAGE });
+      }
+      const duplicated = await pool.query(`SELECT 1 FROM users WHERE lower(email) = lower($1) LIMIT 1`, [email]);
+      if (duplicated.rows.length) {
+        return res.status(409).json({ message: "Ya existe un usuario con ese correo" });
+      }
+
       // Prepare user data with required fields
       const userData = {
         name,

@@ -13,6 +13,8 @@ const pg = require("pg");
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 const PW = ADMIN_PASSWORD;
+// Los usuarios que crean las pruebas cumplen la política del personal desde P7 (12 caracteres como mínimo); PW es solo de las cuentas del seed.
+const PW_NUEVO = "Qa-Clave-Segura-2026";
 const E = {
   ag: "directora@jfr.edu.mx", ac: "admin.campus@jfr.edu.mx", ax: "caja@jfr.edu.mx", cg: "contador@jfr.edu.mx",
   ad: "admisiones@jfr.edu.mx", as: "qa.asistente@qa.test", ac2: "qa.ac2@qa.test", acb: "qa.acb@qa.test",
@@ -21,7 +23,7 @@ const E = {
 const tokens: Record<string, string> = {};
 const auth = (k: string) => ({ Authorization: `Bearer ${tokens[k]}` });
 
-async function tokenOf(request: APIRequestContext, email: string, pw = PW): Promise<string> {
+async function tokenOf(request: APIRequestContext, email: string, pw = email.startsWith("qa.tmp.") || email.startsWith("qa.c.") ? PW_NUEVO : PW): Promise<string> {
   const r = await staffApiLogin(request, email, pw);
   expect(r.status(), `login ${email}`).toBe(200);
   return (await r.json()).token;
@@ -39,7 +41,7 @@ test.afterAll(async () => { await db.end(); });
 /** Crea un usuario ficticio como AG del campus Norte y devuelve su id y correo. */
 async function crearUsuario(request: APIRequestContext, role = "asistente") {
   const email = `qa.tmp.${uniq()}@qa.test`;
-  const r = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA Temporal", email, password_hash: PW, role } });
+  const r = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA Temporal", email, password_hash: PW_NUEVO, role } });
   expect(r.status(), "crear usuario temporal").toBe(201);
   return { id: (await r.json()).id as number, email };
 }
@@ -63,25 +65,25 @@ test.describe("A-01 login del personal", () => {
     expect(t).toBeTruthy();
     const off = await request.put(`/api/users/${u.id}`, { headers: auth("ag"), data: { is_active: false } });
     expect(off.status()).toBe(200);
-    const r = await request.post("/api/auth/login", { data: { email: u.email, password: PW, totp_code: await staffTotpCodeForTest(u.email) }, failOnStatusCode: false });
+    const r = await request.post("/api/auth/login", { data: { email: u.email, password: PW_NUEVO, totp_code: await staffTotpCodeForTest(u.email) }, failOnStatusCode: false });
     expect(r.status()).toBe(401);
   });
   test("A-02 código de respaldo: entra una vez, la segunda falla; códigos mal formados fallan", async ({ request }) => {
     const u = await crearUsuario(request);
     // Enrolamiento manual para capturar los códigos de respaldo
-    const l1 = await (await request.post("/api/auth/login", { data: { email: u.email, password: PW } })).json();
+    const l1 = await (await request.post("/api/auth/login", { data: { email: u.email, password: PW_NUEVO } })).json();
     const h = { Authorization: `Bearer ${l1.token}` };
     const setup = await (await request.post("/api/auth/2fa/setup", { headers: h })).json();
     const conf = await request.post("/api/auth/2fa/confirm", { headers: h, data: { totp_code: enrollmentCodeForTest(setup.manual_code) } });
     expect(conf.status()).toBe(200);
     const backups: string[] = (await conf.json()).backup_codes;
     expect(backups).toHaveLength(10);
-    const a = await request.post("/api/auth/login", { data: { email: u.email, password: PW, totp_code: backups[0] }, failOnStatusCode: false });
+    const a = await request.post("/api/auth/login", { data: { email: u.email, password: PW_NUEVO, totp_code: backups[0] }, failOnStatusCode: false });
     expect(a.status(), "respaldo válido").toBe(200);
-    const b = await request.post("/api/auth/login", { data: { email: u.email, password: PW, totp_code: backups[0] }, failOnStatusCode: false });
+    const b = await request.post("/api/auth/login", { data: { email: u.email, password: PW_NUEVO, totp_code: backups[0] }, failOnStatusCode: false });
     expect(b.status(), "mismo respaldo otra vez").toBe(401);
     for (const bad of ["12345", "abcdef", "0000000", "' OR 1=1 --"]) {
-      const r = await request.post("/api/auth/login", { data: { email: u.email, password: PW, totp_code: bad }, failOnStatusCode: false });
+      const r = await request.post("/api/auth/login", { data: { email: u.email, password: PW_NUEVO, totp_code: bad }, failOnStatusCode: false });
       expect(r.status(), `código "${bad}"`).toBe(401);
     }
   });
@@ -112,7 +114,7 @@ test.describe("sesión", () => {
   });
   test("A-11 usuario sin 2FA: la API de negocio responde 403 TWOFA_SETUP_REQUIRED", async ({ request }) => {
     const u = await crearUsuario(request);
-    const l = await (await request.post("/api/auth/login", { data: { email: u.email, password: PW } })).json();
+    const l = await (await request.post("/api/auth/login", { data: { email: u.email, password: PW_NUEVO } })).json();
     expect(l.user.requires_twofa_setup).toBe(true);
     const h = { Authorization: `Bearer ${l.token}` };
     const r = await request.get("/api/students", { headers: h, failOnStatusCode: false });
@@ -183,7 +185,7 @@ test.describe("2FA", () => {
   test("A-26 segundo setup con 2FA activo: 409, y confirmar con código malo falla", async ({ request }) => {
     expect((await request.post("/api/auth/2fa/setup", { headers: auth("ag"), failOnStatusCode: false })).status()).toBe(409);
     const u = await crearUsuario(request);
-    const l = await (await request.post("/api/auth/login", { data: { email: u.email, password: PW } })).json();
+    const l = await (await request.post("/api/auth/login", { data: { email: u.email, password: PW_NUEVO } })).json();
     const h = { Authorization: `Bearer ${l.token}` };
     await request.post("/api/auth/2fa/setup", { headers: h });
     const bad = await request.post("/api/auth/2fa/confirm", { headers: h, data: { totp_code: "000000" }, failOnStatusCode: false });
@@ -209,7 +211,7 @@ test.describe("2FA", () => {
     expect((await request.post(`${url}/reset`, { headers: auth("ag"), data: { confirmation_token: tok, confirmation: true } })).status()).toBe(200);
     expect((await request.post(`${url}/reset`, { headers: auth("ag"), data: { confirmation_token: tok, confirmation: true }, failOnStatusCode: false })).status(), "reutilizar token").toBe(409);
     expect((await request.get("/api/auth/user", { headers: { Authorization: `Bearer ${tViejo}` }, failOnStatusCode: false })).status(), "sesión anterior del usuario").toBe(401);
-    const re = await (await request.post("/api/auth/login", { data: { email: u.email, password: PW } })).json();
+    const re = await (await request.post("/api/auth/login", { data: { email: u.email, password: PW_NUEVO } })).json();
     expect(re.user.requires_twofa_setup, "debe volver a registrar 2FA").toBe(true);
   });
 });
@@ -228,22 +230,22 @@ test.describe("usuarios y jerarquía", () => {
     expect(emails).not.toContain("directora@jfr.edu.mx");
   });
   test("A-30 crear usuario: AG crea asistente; AC no puede crear AG; superadmin por cuerpo se rechaza", async ({ request }) => {
-    const ok = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: `qa.c.${uniq()}@qa.test`, password_hash: PW, role: "asistente" } });
+    const ok = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: `qa.c.${uniq()}@qa.test`, password_hash: PW_NUEVO, role: "asistente" } });
     expect(ok.status()).toBe(201);
-    const nope = await request.post("/api/users", { headers: auth("ac"), data: { name: "QA", email: `qa.c.${uniq()}@qa.test`, password_hash: PW, role: "administrador_general" }, failOnStatusCode: false });
+    const nope = await request.post("/api/users", { headers: auth("ac"), data: { name: "QA", email: `qa.c.${uniq()}@qa.test`, password_hash: PW_NUEVO, role: "administrador_general" }, failOnStatusCode: false });
     expect(nope.status()).toBe(403);
-    const sup = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: `qa.c.${uniq()}@qa.test`, password_hash: PW, role: "asistente", is_super_admin: true }, failOnStatusCode: false });
+    const sup = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: `qa.c.${uniq()}@qa.test`, password_hash: PW_NUEVO, role: "asistente", is_super_admin: true }, failOnStatusCode: false });
     expect([400, 403]).toContain(sup.status());
-    const rol = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: `qa.c.${uniq()}@qa.test`, password_hash: PW, role: "super_admin" }, failOnStatusCode: false });
+    const rol = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: `qa.c.${uniq()}@qa.test`, password_hash: PW_NUEVO, role: "super_admin" }, failOnStatusCode: false });
     expect(rol.status()).toBe(403);
   });
   test("A-30 correo duplicado y contraseña débil: debe ser 4xx, no 500 ni 201 (H-A06, H-A10)", async ({ request }) => {
-    const dup = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: E.as, password_hash: PW, role: "asistente" }, failOnStatusCode: false });
+    const dup = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: E.as, password_hash: PW_NUEVO, role: "asistente" }, failOnStatusCode: false });
     expect.soft(dup.status(), "correo duplicado: código HTTP").toBeGreaterThanOrEqual(400);
     expect.soft(dup.status(), "correo duplicado no debe ser 500").toBeLessThan(500);
     const debil = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: `qa.w.${uniq()}@qa.test`, password_hash: "1", role: "asistente" }, failOnStatusCode: false });
     expect.soft(debil.status(), "contraseña de 1 carácter al crear usuario").toBeGreaterThanOrEqual(400);
-    const sinFormato = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: "esto-no-es-correo", password_hash: PW, role: "asistente" }, failOnStatusCode: false });
+    const sinFormato = await request.post("/api/users", { headers: auth("ag"), data: { name: "QA", email: "esto-no-es-correo", password_hash: PW_NUEVO, role: "asistente" }, failOnStatusCode: false });
     expect.soft(sinFormato.status(), "correo sin formato").toBeGreaterThanOrEqual(400);
   });
   test("A-31 editar: AS no edita a AG; nadie se cambia su propio rol; otro campus y otra escuela dan 404 o 403", async ({ request }) => {
@@ -295,7 +297,7 @@ test.describe("usuarios y jerarquía", () => {
     const h = { Authorization: `Bearer ${t}` };
     const mala = await request.put("/api/profile/password", { headers: h, data: { currentPassword: "incorrecta", newPassword: "NuevaClave#2026ok" }, failOnStatusCode: false });
     expect(mala.status()).toBeGreaterThanOrEqual(400);
-    const debil = await request.put("/api/profile/password", { headers: h, data: { currentPassword: PW, newPassword: "1" }, failOnStatusCode: false });
+    const debil = await request.put("/api/profile/password", { headers: h, data: { currentPassword: PW_NUEVO, newPassword: "1" }, failOnStatusCode: false });
     expect(debil.status(), "nueva de 1 carácter").toBeGreaterThanOrEqual(400);
   });
   test("A-40 información institucional: asistente no puede escribirla", async ({ request }) => {
@@ -389,7 +391,7 @@ test.describe("H-A05 superadmin sin escuela (como en producción)", () => {
     // usa el superadmin del seed (con escuela) como referencia; el sin escuela se evalúa aparte
     const l = await request.post("/api/auth/login", { data: { email: E.saSinEscuela, password: PW }, failOnStatusCode: false });
     const h = { Authorization: `Bearer ${(await l.json()).token}` };
-    const r = await request.post("/api/super-admin/create-user", { headers: h, data: { name: "QA", email: `qa.sa.${uniq()}@qa.test`, password_hash: PW, role: "administrador_general" }, failOnStatusCode: false });
+    const r = await request.post("/api/super-admin/create-user", { headers: h, data: { name: "QA", email: `qa.sa.${uniq()}@qa.test`, password_hash: PW_NUEVO, role: "administrador_general" }, failOnStatusCode: false });
     expect(r.status(), "create-user con superadmin sin escuela").toBeLessThan(400);
   });
 });

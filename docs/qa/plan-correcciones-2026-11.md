@@ -236,6 +236,32 @@ Detalle original del paquete:
 
 ### P7. Credenciales, sesión y cuentas
 
+**Estado, primera parte: implementada el 30-nov-2026, pendiente de tu commit.** Cubre Q-20, Q-49, Q-02, Q-03 y Q-51, las que no piden decisión de producto. Sin migración. Faltan Q-52, Q-01, Q-06 y Q-50 (ver abajo).
+
+Qué cambió:
+- **Q-20:** el alta de alumno (`POST /api/admin/students`) usa una lista blanca de columnas (`server/lib/student-input.ts`). `id`, `username`, `password_hash`, `campus_id`, `tenant_id`, `nombre_completo` y las marcas de tiempo del cuerpo se descartan en silencio; campus y escuela salen de la sesión.
+- **Q-49:** `username` y `password_hash` del alumno ya no viajan al navegador. `storage.ts` devuelve el alumno sin credenciales (`StudentPublic`) en `getStudentsByCampus`, `getStudentScoped`, `getPendingChargesByGuardian`, `getPaymentsByGuardian` y `getPaymentsByCampus`. Además, tres consultas `SELECT * FROM students` de `admin.ts` ahora piden columnas explícitas (`STUDENT_PUBLIC_COLUMNS_SQL`). La primera versión de la corrección no cubría el historial de pagos del tablero; la suite QA lo detectó y quedó corregido.
+- **Q-02:** `POST /api/users` valida el formato del correo (400), exige contraseña de 12 caracteres y 72 bytes como máximo (400) y responde 409 si el correo ya existe (antes: 500).
+- **Q-03:** el cambio voluntario de contraseña del personal (`PUT /api/profile/password`) exige esa misma política (`server/lib/password-policy.ts`). Antes solo se exigía al cambiar la contraseña temporal inicial. La contraseña generada por la interfaz ya tiene 12 caracteres, así que ese flujo no se rompe.
+- **Q-51:** `PUT /api/guardian/profile` rechaza un correo vacío o sin formato (400) o ya usado por otro tutor de la escuela (409), y un nombre vacío. Con eso un tutor ya no puede quedarse sin poder entrar.
+
+Cambios de contrato que conviene saber:
+- Quien creaba usuarios con contraseñas cortas o cambiaba la suya a algo corto recibe 400.
+- Un correo repetido al crear usuario responde 409 con el mensaje "Ya existe un usuario con ese correo"; la comparación es en toda la base, no solo en tu escuela.
+- Fixtures cambiados, sin tocar sus aserciones: `server/tests/password-changed-at.test.ts` (la contraseña nueva ahora tiene 13 caracteres), `server/safety-tests/user-routes-policy.test.ts` (el alta incluye correo y contraseña válidos y el SELECT de duplicados no devuelve filas) y `qa/fase1-acceso.spec.ts` (los usuarios que crea la suite usan una contraseña ficticia de 20 caracteres).
+
+Verificación: `server/tests/credential-hygiene.test.ts` (5 pruebas); con el código anterior fallan las 5 y con el nuevo pasan. `server/tests` completo: 1538 pasan, salvo los 2 archivos sin `DATABASE_URL` en mi shell. Seguridad: 52 archivos y 1349 pruebas. `tsc` sin errores. e2e completo (antes del último ajuste de `getPaymentsByGuardian`): 116 pasan y 15 se omiten; repetido después, ver más abajo. Suites QA por separado con el servidor reiniciado: fase 1, 47 pasan y 9 fallan (A-08 es Q-01; A-32 es Q-04; A-50 es Q-05; H-A05 es Q-06); fase 5, 17 pasan y 6 fallan (liga mágica, Q-50 y Q-52). Ya pasan A-38 (Q-03), el tablero sin columnas de credenciales (Q-49) y la validación del correo del perfil (Q-51).
+
+Pendiente de P7, con decisión tuya:
+- **Q-52:** política de contraseña del tutor (hoy acepta 1 carácter). ¿12 caracteres o la actual con SSO?
+- **Q-01:** no existe cierre de sesión que revoque el token. Hay que decidir cómo: una columna nueva de "sesiones válidas desde", o reutilizar `password_changed_at` (que cierra también las demás sesiones del usuario).
+- **Q-06:** cómo se usa el superadmin sin escuela en producción (afecta el acceso de emergencia de `SSO_ONLY`).
+- **Q-50:** el teléfono del perfil se guarda en `telefono` pero el perfil muestra `celular`; ¿cuál es el campo correcto?
+
+Pendiente o no verificado: no revisé a mano las pantallas de usuarios ni del perfil del tutor con los mensajes de error nuevos.
+
+Detalle original del paquete:
+
 | | |
 |---|---|
 | Defectos | Q-20 (el alta de alumno guarda `id`, `password_hash` y `username` del cuerpo), Q-49 (el tablero del tutor envía `username` y `password_hash` de cada alumno), Q-01 (no existe cierre de sesión en el servidor), Q-02 y Q-03 y Q-52 (contraseñas de 1 carácter y correos sin validar), Q-51 (un correo vacío deja al tutor sin poder entrar), Q-06 (superadmin sin escuela) |

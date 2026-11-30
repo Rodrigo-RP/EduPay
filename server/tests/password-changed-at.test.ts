@@ -33,7 +33,7 @@ import jwt from "../test-support/session-jwt";
 const BASE       = "http://localhost:5000";
 import { JWT_SECRET } from "../routes/shared";
 const PASS_OLD   = "OldPass123!";
-const PASS_NEW   = "NewPass456!";
+const PASS_NEW   = "NewPass456!xyz"; // 13 caracteres: cumple la política del personal (P7, Q-03)
 
 // ── IDs compartidos ───────────────────────────────────────────────────────────
 let tenantId:    number;

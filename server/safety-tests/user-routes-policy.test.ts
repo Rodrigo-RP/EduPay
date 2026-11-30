@@ -66,8 +66,10 @@ it("permite sólo datos básicos propios, nunca rol o estado propios", async () 
 it("permite editar un inferior del mismo ámbito y usar sólo el ámbito de sesión al crear", async () => {
   mocks.getUser.mockResolvedValue({ id: 2, role: "contador_general", tenant_id: 1, campus_id: 1 });
   expect((await request("administrador_general", "PUT", "/api/users/2", { name: "Inferior" })).status).toBe(200);
+  // El alta valida correo, contraseña y que el correo no exista (P7, Q-02): el SELECT de duplicados no devuelve filas.
+  mocks.query.mockImplementation(async (sql: string) => (/lower\(email\)/.test(sql) ? { rows: [] } : { rows: [{ custom_permissions: [] }] }));
   expect((await request("administrador_general", "POST", "/api/users", {
-    role: "contador_general", tenant_id: 99, campus_id: 99,
+    role: "contador_general", tenant_id: 99, campus_id: 99, email: "nuevo@escuela.test", password_hash: "Contrasena-Nueva-12",
   })).status).toBe(201);
   expect(mocks.createUser.mock.calls[0][0]).toMatchObject({ tenant_id: 1, campus_id: 1, is_super_admin: false });
 });

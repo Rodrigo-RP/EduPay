@@ -74,11 +74,14 @@ app.use(express.urlencoded({ extended: false, limit: '10mb' }));
   startRealtimeListener(realtimePool, (change) => wsManager.broadcastDataChanged(change.tenantId));
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    const status = err.status || err.statusCode || 500;
+    // Q-23: los errores de subida de archivos (tamaño, tipo) son del cliente: 4xx y no 500.
+    const status = err.status || err.statusCode || (err.name === "MulterError" ? (err.code === "LIMIT_FILE_SIZE" ? 413 : 400) : 500);
     const message = err.message || "Internal Server Error";
 
     res.status(status).json({ message });
-    throw err;
+    // Antes se volvía a lanzar el error después de responder: Express cerraba el socket y la siguiente petición de la
+    // misma conexión recibía ECONNRESET. Solo se registra, y únicamente los fallos del servidor.
+    if (status >= 500) console.error(err);
   });
 
   // importantly only setup vite in development and after

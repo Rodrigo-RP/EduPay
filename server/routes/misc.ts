@@ -1,6 +1,7 @@
 import { SCHOOL_TODAY_SQL, schoolDateSQL } from "@shared/school-date";
 import { schoolCycleForDate } from "../lib/charge-period";
 import { familyNumber } from "../lib/family-service";
+import { isIsoCalendarDate } from "../lib/config-input";
 import type { Express } from "express";
 import { centavos, FinancialInputError, installments, isoFinancialDate, monthlyDueDate, splitInstallments } from "../lib/financial-input";
 import { pool, db } from "../db";
@@ -844,7 +845,14 @@ export function registerMiscRoutes(app: Express): void {
       }
       const campusId = req.user?.campus_id;
       const tenantId = req.user?.tenant_id;
-      const { titulo, descripcion, fecha, tipo, urgencia } = req.body;
+      const { titulo, descripcion, fecha, tipo, urgencia } = req.body ?? {};
+      // Q-30: título y fecha obligatorios (antes: sin título respondía 500).
+      if (typeof titulo !== "string" || !titulo.trim() || titulo.length > 255) {
+        return res.status(400).json({ message: "El título del evento es obligatorio (máximo 255 caracteres)" });
+      }
+      if (!isIsoCalendarDate(fecha)) {
+        return res.status(400).json({ message: "La fecha del evento debe tener el formato AAAA-MM-DD" });
+      }
       const row = await pool.query(`
         INSERT INTO financial_events (campus_id, tenant_id, titulo, descripcion, fecha, tipo, urgencia)
         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *
@@ -863,10 +871,16 @@ export function registerMiscRoutes(app: Express): void {
       }
       const campusId = req.user?.campus_id;
       const tenantId = req.user?.tenant_id;
-      await pool.query(
-        `UPDATE financial_events SET completado = true WHERE id = $1 AND campus_id = $2 AND tenant_id = $3`,
-        [parseInt(req.params.id), campusId, tenantId],
+      const eventId = Number(req.params.id);
+      if (!Number.isSafeInteger(eventId) || eventId <= 0) {
+        return res.status(400).json({ message: "ID de evento inválido" });
+      }
+      const done = await pool.query(
+        `UPDATE financial_events SET completado = true WHERE id = $1 AND campus_id = $2 AND tenant_id = $3 RETURNING id`,
+        [eventId, campusId, tenantId],
       );
+      // Q-30: completar un evento que no existe (o de otro campus) es 404, no un éxito simulado.
+      if (!done.rows.length) return res.status(404).json({ message: "Evento no encontrado" });
       res.json({ message: "Evento marcado como completado" });
     } catch (error: any) {
       res.status(500).json({ message: "Error interno del servidor" });
@@ -1611,14 +1625,15 @@ export function registerMiscRoutes(app: Express): void {
   // dentro del mismo tenant.
   app.get("/api/search", authenticateToken, async (req: any, res) => {
     try {
-      const q        = ((req.query.q as string) || "").trim();
+      // Q-61: sin bytes nulos (Postgres los rechaza con 500) y con los comodines de LIKE escapados.
+      const q        = (typeof req.query.q === "string" ? req.query.q : "").replaceAll(String.fromCharCode(0), "").trim();
       const tenantId = req.user?.tenant_id;
       const campusId = req.user?.campus_id;
       const role     = req.user?.role;
 
       if (!q || q.length < 3) return res.json({ alumnos: [], tutores: [], pagos: [], cargos: [] });
 
-      const like = `%${q}%`;
+      const like = `%${q.replace(/[\\%_]/g, (c: string) => "\\" + c)}%`;
 
       // Roles con visibilidad tenant-wide (cross-campus intencional)
       const isTenantWide = role === 'super_admin' || role === 'administrador_general';
@@ -1893,6 +1908,10 @@ export function registerMiscRoutes(app: Express): void {
       if (!exists.rows.length) return res.status(404).json({ message: "Producto no encontrado" });
 
       const { activo } = req.body ?? {};
+      // Q-25: esta ruta solo activa o desactiva el producto; sin `activo` booleano no hay nada que hacer (antes: 500).
+      if (typeof activo !== "boolean") {
+        return res.status(400).json({ message: "El campo activo (verdadero o falso) es obligatorio" });
+      }
       const r = await pool.query(
         `UPDATE products SET activo = $4, updated_at = NOW()
           WHERE id=$1 AND campus_id=$2 AND tenant_id=$3 RETURNING *`,

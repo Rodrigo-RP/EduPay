@@ -14,6 +14,7 @@ import { MODULES, ACTIONS } from "@shared/permissions";
 import { students, guardians, student_guardian, charges, payments, concepts, scholarships, invoices, payment_due_dates, payment_due_date_periods, payment_surcharge_rules, families, family_students, payment_applications, payment_events, institutional_credentials, institutional_info } from "@shared/schema";
 import { insertPaymentSchema, insertChargeSchema } from "@shared/schema";
 import { levelFromNivelEscolar } from "@shared/academic-levels";
+import { DUE_DATE_MONTHS, validateConceptFields } from "../lib/config-input";
 import { chargePeriodKey, isPeriodDuplicate, studentsWithPeriodCharge } from "../lib/charge-period";
 import { wsManager } from "../websocket-manager";
 import { seedAdmissionsData } from "../seed-admissions-data";
@@ -1347,7 +1348,10 @@ export async function registerGuardianRoutes(
       // campus_id y tenant_id SIEMPRE del JWT — nunca del body
       const campusId = req.user.campus_id;
       const tenantId = req.user.tenant_id;
-      const { nombre, tipo, periodicidad, monto_centavos, iva } = req.body;
+      const { nombre, tipo, periodicidad, monto_centavos, iva } = req.body ?? {};
+      // Q-24: datos obligatorios con forma válida (antes: sin nombre respondía 500).
+      const conceptError = validateConceptFields({ nombre, tipo, periodicidad, monto_centavos, iva }, true);
+      if (conceptError) return res.status(400).json({ message: conceptError });
       
       const [newConcept] = await db
         .insert(concepts)
@@ -1378,10 +1382,21 @@ export async function registerGuardianRoutes(
       }
       const campusId = (req as any).user.campus_id;
       const id = parseInt(req.params.id);
-      const { nombre, tipo, periodicidad, monto_centavos, iva } = req.body;
+      if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ message: "ID de concepto inválido" });
+      const { nombre, tipo, periodicidad, monto_centavos, iva } = req.body ?? {};
+      const conceptError = validateConceptFields({ nombre, tipo, periodicidad, monto_centavos, iva }, false);
+      if (conceptError) return res.status(400).json({ message: conceptError });
+      // Q-24: solo se actualiza lo que viene; editar sin `iva` ya no lo borra.
+      const changes: Record<string, unknown> = {};
+      if (nombre !== undefined) changes.nombre = String(nombre).trim();
+      if (tipo !== undefined) changes.tipo = tipo;
+      if (periodicidad !== undefined) changes.periodicidad = periodicidad;
+      if (monto_centavos !== undefined) changes.monto_centavos = monto_centavos;
+      if (iva !== undefined) changes.iva = iva;
+      if (Object.keys(changes).length === 0) return res.status(400).json({ message: "No hay cambios que guardar" });
       const [updated] = await db
         .update(concepts)
-        .set({ nombre, tipo, periodicidad, monto_centavos, iva: iva !== undefined ? iva : false })
+        .set(changes)
         .where(and(eq(concepts.id, id), eq(concepts.campus_id, campusId)))
         .returning();
       if (!updated) return res.status(404).json({ message: "Concepto no encontrado" });
@@ -1517,7 +1532,22 @@ export async function registerGuardianRoutes(
         return res.status(400).json({ message: "Campus requerido" });
       }
       if (!await checkCampusTenant(campusId, tenantId, res)) return;
-      const { concepto_id, dia_vencimiento, meses_aplicacion, activo } = req.body;
+      const { concepto_id, dia_vencimiento, meses_aplicacion, activo } = req.body ?? {};
+      // Q-27: día 1 a 28, meses del año sin repetir y concepto válido (antes: sin meses respondía 500).
+      if (!Number.isSafeInteger(Number(concepto_id)) || Number(concepto_id) <= 0) {
+        return res.status(400).json({ message: "concepto_id es requerido" });
+      }
+      if (!Number.isInteger(dia_vencimiento) || dia_vencimiento < 1 || dia_vencimiento > 28) {
+        return res.status(400).json({ message: "dia_vencimiento debe ser un entero de 1 a 28" });
+      }
+      if (!Array.isArray(meses_aplicacion) || meses_aplicacion.length === 0
+        || !meses_aplicacion.every((m: unknown) => typeof m === "string" && DUE_DATE_MONTHS.includes(m))
+        || new Set(meses_aplicacion).size !== meses_aplicacion.length) {
+        return res.status(400).json({ message: "meses_aplicacion debe listar meses del año (en minúsculas) sin repetir" });
+      }
+      if (activo !== undefined && typeof activo !== "boolean") {
+        return res.status(400).json({ message: "activo debe ser verdadero o falso" });
+      }
       
       // Find the concept name by ID
       const [conceptData] = await db
@@ -1530,6 +1560,23 @@ export async function registerGuardianRoutes(
 
       if (!conceptData) {
         return res.status(400).json({ message: "Concepto no encontrado" });
+      }
+
+      // Q-27: dos reglas activas del mismo concepto que comparten un mes harían fallar la emisión de cargos.
+      if (activo !== false) {
+        const existing = await db
+          .select({ mes_aplicacion: payment_due_dates.mes_aplicacion })
+          .from(payment_due_dates)
+          .where(and(eq(payment_due_dates.concept_id, Number(concepto_id)), eq(payment_due_dates.campus_id, campusId), eq(payment_due_dates.activo, true)));
+        const taken = new Set<string>();
+        for (const row of existing) {
+          const months = row.mes_aplicacion === "todos" ? DUE_DATE_MONTHS : (() => { try { return JSON.parse(row.mes_aplicacion) as string[]; } catch { return []; } })();
+          months.forEach((m) => taken.add(m));
+        }
+        const overlapping = meses_aplicacion.filter((m: string) => taken.has(m));
+        if (overlapping.length) {
+          return res.status(409).json({ message: `Ya existe una fecha de vencimiento activa para este concepto en: ${overlapping.join(", ")}` });
+        }
       }
       
       const [newDueDate] = await db
@@ -1683,6 +1730,10 @@ export async function registerGuardianRoutes(
       const tenantId = Number(req.user?.tenant_id);
       if (!await checkCampusTenant(campusId, tenantId, res)) return;
       const conceptId = Number(req.body?.concepto_id);
+      // Q-28: un cuerpo vacío es un error de captura (400), no un fallo del servidor.
+      if (!Number.isSafeInteger(conceptId) || conceptId <= 0) {
+        return res.status(400).json({ message: "concepto_id es requerido" });
+      }
       const [concept] = await db.select({
         id: concepts.id,
         periodicidad: concepts.periodicidad,

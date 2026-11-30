@@ -173,7 +173,7 @@ export interface IStorage {
   updateUserStatus(userId: number, status: string): Promise<void>;
   updateUserPassword(userId: number, password_hash: string): Promise<void>;
   updateUserProfile(userId: number, updates: { name?: string; email?: string; telefono?: string; foto_url?: string }): Promise<void>;
-  updateGuardianProfile(guardianId: number, updates: { nombre_completo?: string; email?: string | null; telefono?: string; foto_url?: string; password_hash?: string }): Promise<void>;
+  updateGuardianProfile(guardianId: number, updates: { nombre_completo?: string; email?: string | null; telefono?: string; celular?: string; foto_url?: string; password_hash?: string }): Promise<void>;
   
   // Dashboard KPIs
   getDashboardKPIs(campusId: number): Promise<{
@@ -1041,7 +1041,7 @@ export class DatabaseStorage implements IStorage {
       .where(eq(users.id, userId));
   }
 
-  async updateGuardianProfile(guardianId: number, updates: { nombre_completo?: string; email?: string | null; telefono?: string; foto_url?: string; password_hash?: string; password_changed_at?: Date }): Promise<void> {
+  async updateGuardianProfile(guardianId: number, updates: { nombre_completo?: string; email?: string | null; telefono?: string; celular?: string; foto_url?: string; password_hash?: string; password_changed_at?: Date }): Promise<void> {
     const now = new Date();
     const email = updates.email !== undefined ? normalizeGuardianEmail(updates.email) : undefined;
     const contact = email !== undefined ? { email, correo_institucional_familiar: email } : {};

@@ -50,7 +50,7 @@ export const upload = multer({
       if (allowed.includes(file.mimetype)) {
         cb(null, true);
       } else {
-        cb(new Error("Solo imágenes (JPEG, PNG, GIF, WebP)"));
+        cb(Object.assign(new Error("Solo imágenes (JPEG, PNG, GIF, WebP)"), { status: 400 }));
       }
     } else {
       const allowed = [
@@ -61,7 +61,7 @@ export const upload = multer({
       if (allowed.includes(file.mimetype)) {
         cb(null, true);
       } else {
-        cb(new Error("Solo archivos Excel (.xlsx, .xls) o CSV (.csv)"));
+        cb(Object.assign(new Error("Solo archivos Excel (.xlsx, .xls) o CSV (.csv)"), { status: 400 }));
       }
     }
   },

@@ -430,7 +430,11 @@ export function registerAuthRoutes(app: Express): void {
         return res.status(403).json({ message: "Acceso restringido a administradores" });
       }
       const tenantId    = req.user?.tenant_id;
-      const guardianId  = parseInt(req.params.guardianId);
+      const guardianId  = Number(req.params.guardianId);
+      // Q-48: un identificador no numérico es un error de captura (400), no un fallo del servidor.
+      if (!Number.isSafeInteger(guardianId) || guardianId <= 0) {
+        return res.status(400).json({ message: "ID de tutor inválido" });
+      }
 
       const rows = await pool.query(
         `SELECT mlt.id, mlt.token, mlt.created_at, mlt.expires_at, mlt.uses, mlt.max_uses,

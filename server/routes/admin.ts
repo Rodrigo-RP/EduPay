@@ -696,6 +696,25 @@ export function registerAdminRoutes(app: Express): void {
       // Q-20: lista blanca de columnas; id, username y password_hash del cuerpo se descartan.
       const studentData: any = pickStudentCreateFields(req.body);
 
+      // Q-19: CURP con formato oficial y status del catálogo (antes se aceptaba "XXX" o un status inventado).
+      if (studentData.curp !== undefined && studentData.curp !== null && String(studentData.curp).trim() !== "") {
+        const { validarCurp, normalizarCurp } = await import("../lib/validators");
+        const curpNorm = normalizarCurp(String(studentData.curp));
+        if (!validarCurp(curpNorm)) {
+          return res.status(400).json({ message: `CURP inválida: "${curpNorm}". Verifique el formato oficial de 18 caracteres.` });
+        }
+        studentData.curp = curpNorm;
+      } else if (studentData.curp !== undefined) {
+        studentData.curp = null;
+      }
+      if (studentData.status !== undefined) {
+        const status = String(studentData.status).trim().toLowerCase();
+        if (!["activo", "baja", "suspendido", "egresado"].includes(status)) {
+          return res.status(400).json({ message: "El status debe ser activo, baja, suspendido o egresado" });
+        }
+        studentData.status = status;
+      }
+
       // campus_id y tenant_id SIEMPRE se derivan del JWT, nunca del body del request
       studentData.campus_id = user.campus_id;
       studentData.tenant_id = user.tenant_id;

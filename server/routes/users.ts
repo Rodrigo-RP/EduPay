@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { isValidEmail, isValidStaffPassword, STAFF_PASSWORD_MESSAGE } from "../lib/password-policy";
+import { isValidRfc } from "../lib/config-input";
 import { authorizeUserCreation, authorizeUserMutation, userInSessionScope, userUpdateData } from "../lib/user-authorization";
 import crypto from "node:crypto";
 import bcrypt from "bcrypt";
@@ -180,7 +181,14 @@ export function registerUserRoutes(app: Express): void {
         if (taken.rows.length) return res.status(409).json({ message: "Ese correo ya está registrado por otro tutor" });
         updates.email = email;
       }
-      if (telefono !== undefined) updates.telefono = telefono;
+      // Q-50: el perfil muestra `celular`; se actualizan ambas columnas (`telefono` es la heredada).
+      if (telefono !== undefined) {
+        if (typeof telefono !== "string" || telefono.length > 20) {
+          return res.status(400).json({ message: "El teléfono debe tener como máximo 20 caracteres" });
+        }
+        updates.telefono = telefono;
+        updates.celular = telefono;
+      }
       if (foto_url !== undefined) updates.foto_url = foto_url;
       
       await storage.updateGuardianProfile(guardianId, updates);
@@ -630,6 +638,14 @@ export function registerUserRoutes(app: Express): void {
         nombre_legal,
         logo_url
       } = req.body;
+
+      // Q-26: RFC y correo con formato válido cuando vienen (antes se guardaba "123" o un correo sin formato).
+      if (rfc !== undefined && rfc !== null && String(rfc).trim() !== "" && !isValidRfc(rfc)) {
+        return res.status(400).json({ message: "El RFC no tiene un formato válido" });
+      }
+      if (email_institucional !== undefined && email_institucional !== null && String(email_institucional).trim() !== "" && !isValidEmail(email_institucional)) {
+        return res.status(400).json({ message: "El correo institucional no tiene un formato válido" });
+      }
 
       // Get user data to ensure we have tenant_id and campus_id
       const userData = await storage.getUserById(user.id);

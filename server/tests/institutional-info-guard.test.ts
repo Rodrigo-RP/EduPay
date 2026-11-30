@@ -234,7 +234,8 @@ describe("Información institucional — guard SETTINGS.CONFIGURE", () => {
   // ── Control positivo: administrador_campus sí puede ──────────────────────
 
   it("IIG-07: administrador_campus POST /api/institutional-info → 200", async () => {
-    const newRfc = `RFADM${Date.now().toString().slice(-4)}`; // 9 chars ✓ (≤13)
+    // Desde P9 (Q-26) el RFC debe tener formato válido: 4 letras, 6 dígitos y homoclave (13 caracteres, ≤13 de varchar).
+    const newRfc = `RFAD${Date.now().toString().slice(-6)}XYZ`;
     const { status, body } = await apiFetch(
       "POST",
       "/api/institutional-info",
@@ -252,7 +253,7 @@ describe("Información institucional — guard SETTINGS.CONFIGURE", () => {
     );
     expect(res.rows.length).toBe(1);
     expect(res.rows[0].rfc).not.toBe(originalRfc);
-    expect(res.rows[0].rfc).toMatch(/^RFADM/);
+    expect(res.rows[0].rfc).toMatch(/^RFAD/);
   });
 
   it("IIG-09: administrador_campus POST /api/profile/institutional-info → 200 o 201", async () => {

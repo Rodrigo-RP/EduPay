@@ -285,6 +285,36 @@ Detalle original del paquete:
 
 ### P9. Validaciones y errores 500
 
+**Estado: implementado el 30-nov-2026, pendiente de tu commit.** Cubre Q-19, Q-23, Q-24, Q-25, Q-26, Q-27, Q-28, Q-30, Q-48, Q-50 y Q-61. Sin migración. Q-29 ya se había resuelto en P6.
+
+Qué cambió (`server/routes/admin.ts`, `guardian.ts`, `misc.ts`, `users.ts`, `auth.ts`, `shared.ts`, `server/index.ts`, `storage.ts` y la librería nueva `server/lib/config-input.ts`):
+- **Q-19:** el alta de alumno rechaza una CURP sin formato oficial y un `status` fuera de activo, baja, suspendido o egresado (400); guarda la CURP en mayúsculas.
+- **Q-24:** crear un concepto exige nombre, tipo, periodicidad y un monto entero de centavos mayor o igual a cero (400); editar solo cambia los campos enviados, de modo que editar sin `iva` ya no lo pone en `false`.
+- **Q-25:** `PATCH /api/products/:id` exige un `activo` booleano (400); esa ruta solo activa o desactiva.
+- **Q-26:** la información institucional rechaza un RFC sin formato (3 o 4 letras, 6 dígitos y homoclave) y un correo sin formato.
+- **Q-27:** las fechas de vencimiento exigen día de 1 a 28, meses del año en minúsculas sin repetir y `concepto_id` válido; una segunda regla activa del mismo concepto que comparta un mes responde 409. Se resolvió con una comprobación en la ruta y no con un índice único, porque los meses se guardan como texto JSON; dos solicitudes simultáneas podrían colarse. La edición (`PUT`) no se tocó.
+- **Q-28:** `due-date-periods` con cuerpo vacío responde 400.
+- **Q-30:** un evento de calendario exige título y una fecha real (400); completar un evento inexistente o de otro campus responde 404.
+- **Q-48:** el historial de ligas con un id que no es número responde 400.
+- **Q-23:** un archivo de tipo no permitido responde 400 (antes 500); un archivo demasiado grande, 413.
+- **Q-61:** la búsqueda global quita los bytes nulos y trata `%`, `_` y `\` como texto literal.
+- **Q-50:** `PUT /api/guardian/profile` guarda el teléfono también en `celular`, que es lo que el perfil muestra (máximo 20 caracteres).
+- **Hallazgo adicional:** el manejador global de errores de `server/index.ts` volvía a lanzar el error después de responder; Express cerraba entonces el socket y la siguiente petición de esa conexión recibía `ECONNRESET`. Ahora solo registra los errores de servidor (5xx).
+
+Cambios de contrato que conviene saber:
+- Los datos que antes se guardaban sin validar (CURP, RFC, correo institucional, meses, títulos) ahora devuelven 400 con un mensaje. La pantalla correspondiente mostrará ese error.
+- Solo se aceptan los cuatro status de alumno del catálogo del esquema (`activo`, `baja`, `suspendido`, `egresado`); no revisé si alguna pantalla envía otro valor.
+- `server/tests/institutional-info-guard.test.ts` usaba un RFC de 9 caracteres sin formato válido y esperaba el prefijo `RFADM`; ahora usa un RFC válido (`RFAD` más 6 dígitos y `XYZ`) y espera el prefijo `RFAD`. La aserción sigue siendo que el RFC se actualiza.
+
+Verificación: `server/tests/input-validation.test.ts` (11 pruebas); con el código anterior fallan las 11 y con el nuevo pasan. `server/tests` completo: 1549 pasan, salvo los 2 archivos sin `DATABASE_URL` en mi shell. Seguridad: 52 archivos y 1349 pruebas. `tsc` sin errores. e2e completo: 116 pasan y 15 se omiten. Suites QA por separado con el servidor reiniciado: fase 3, 52 pruebas con 7 fallas que son de P10, P11 y P12 (nombre completo al editar, importación legada, BOM, becas, validación de integridad y estatus de escuela); fase 5, 19 pasan y 4 fallan (liga mágica y la contraseña del tutor); fase 6, 37 pasan y 7 fallan (cifras de reportes, exportación de admisiones y `/cuentas`). Ya pasan los casos de CURP y status al crear, conceptos, productos, información institucional, fechas y periodos de vencimiento, calendario, `.txt` en importaciones, teléfono del perfil y búsqueda.
+
+Pendiente o no verificado de P9:
+- No revisé a mano las pantallas con los mensajes de error nuevos.
+- La edición de fechas de vencimiento (`PUT due-dates-complete`) y de periodos no recibió las mismas validaciones.
+- El resto de las rutas de configuración no se auditó para otros 500 por falta de validación.
+
+Detalle original del paquete:
+
 | | |
 |---|---|
 | Defectos | Q-19, Q-23, Q-24, Q-25, Q-26, Q-27, Q-28, Q-30, Q-48, Q-50, Q-61 |

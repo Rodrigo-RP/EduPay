@@ -162,7 +162,7 @@ async function fetchAntiguedadData(
         AND p.estado = 'exitoso'
     ) pagado ON true
     WHERE s.campus_id = $1
-      AND c.estado NOT IN ('pagado', 'cancelado', 'reestructurado')
+      AND c.estado NOT IN ('pagado', 'cancelado', 'reestructurado', 'condonado')
       ${extraWhere}
     ORDER BY dias_vencido DESC, s.nombre_completo
     LIMIT 5000

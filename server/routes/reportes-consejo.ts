@@ -35,6 +35,7 @@ import { SCHOOL_TODAY_SQL, schoolDateSQL, schoolDate } from "@shared/school-date
 import type { Express } from "express";
 import { pool } from "../db";
 import { authenticateToken, hasPermissionForUser } from "./shared";
+import { OPEN_BALANCES_SQL, OVERDUE_SQL, portfolioTotalsSql } from "../lib/portfolio";
 import { MODULES, ACTIONS } from "@shared/permissions";
 import {
   exportReport,
@@ -240,7 +241,11 @@ async function fetchConsejoData(campusId: number, p: ConsejoParams) {
 
   const ingresos  = Number((ingRows.rows[0]  as any)?.total || 0);
   const facturado = Number((facRows.rows[0]  as any)?.total || 0);
-  const pendiente = Math.max(0, facturado - ingresos);
+  // P8: pendiente y vencido son la cartera única (saldo neto de cargos abiertos, parciales incluidos), no una resta por periodo
+  // ni un porcentaje inventado del pendiente.
+  const cartera = (await pool.query(portfolioTotalsSql(), [campusId])).rows[0] as any;
+  const pendiente = Number(cartera.pendiente_centavos);
+  const vencido   = Number(cartera.vencido_centavos);
   const tasaCobro = facturado > 0 ? Math.round((ingresos / facturado) * 100) : 0;
 
   // Mes anterior — cálculo real (elimina los valores hardcodeados anteriores)
@@ -253,20 +258,24 @@ async function fetchConsejoData(campusId: number, p: ConsejoParams) {
 
   // ── top 10 deudores (estado actual, sin filtro de período) ─────────────────
   const topRows = await pool.query(`
-    SELECT CONCAT(s.nombres, ' ', s.apellido_paterno)                              AS estudiante,
-           CONCAT(g.nombres, ' ', g.apellido_paterno)                              AS nombre_familia,
-           COALESCE(SUM(CASE WHEN c.estado = 'pendiente'
-                              THEN c.monto_base_centavos ELSE 0 END), 0)           AS adeudo_centavos,
-           COALESCE(MAX(${SCHOOL_TODAY_SQL} - c.fecha_vencimiento::date), 0) AS dias_vencido
-    FROM   charges c
-    JOIN   students       s  ON s.id  = c.student_id
-    LEFT JOIN student_guardian sg ON sg.student_id = s.id
-    LEFT JOIN guardians   g  ON g.id  = sg.guardian_id
-    WHERE  s.campus_id = $1
-      AND  c.estado = 'pendiente'
-    GROUP  BY s.nombres, s.apellido_paterno, g.nombres, g.apellido_paterno
-    ORDER  BY adeudo_centavos DESC
-    LIMIT  10
+    WITH saldo AS (
+      SELECT b.student_id, SUM(b.saldo_centavos)::bigint AS adeudo,
+             MAX(GREATEST(0, ${SCHOOL_TODAY_SQL} - b.fecha_vencimiento::date)) FILTER (WHERE ${OVERDUE_SQL()})::int AS dias
+        FROM (${OPEN_BALANCES_SQL}) b WHERE b.saldo_centavos > 0 GROUP BY b.student_id
+    )
+    SELECT CONCAT(s.nombres, ' ', s.apellido_paterno) AS estudiante,
+           COALESCE((
+             SELECT CONCAT(g.nombres, ' ', g.apellido_paterno)
+               FROM student_guardian sg JOIN guardians g ON g.id = sg.guardian_id
+              WHERE sg.student_id = s.id
+              ORDER BY sg.es_responsable_pago DESC NULLS LAST, sg.guardian_id LIMIT 1
+           ), '') AS nombre_familia,
+           saldo.adeudo AS adeudo_centavos,
+           COALESCE(saldo.dias, 0) AS dias_vencido
+      FROM saldo JOIN students s ON s.id = saldo.student_id
+     WHERE s.campus_id = $1
+     ORDER BY saldo.adeudo DESC
+     LIMIT 10
   `, [campusId]);
 
   // ── distribución por nivel (mismo período que ingresos) ────────────────────
@@ -291,7 +300,7 @@ async function fetchConsejoData(campusId: number, p: ConsejoParams) {
       ingresos_mes_anterior: prevIngresos,      // real — antes: Math.round(ingresos * 0.92)
       total_facturado:       facturado,
       pendiente,
-      vencido:               Math.round(pendiente * 0.4),
+      vencido,
       tasa_cobro:            tasaCobro,
       meta_cobro:            85,
       mora:                  100 - tasaCobro,

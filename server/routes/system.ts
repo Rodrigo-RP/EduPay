@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { authorizeUserCreation, authorizeUserMutation, isPlatformSuperAdmin, userInSessionScope, userUpdateData } from "../lib/user-authorization";
 import { isValidEmail, isValidStaffPassword, STAFF_PASSWORD_MESSAGE } from "../lib/password-policy";
+import { portfolioTotalsSql } from "../lib/portfolio";
 import { pool, db } from "../db";
 import { eq, and } from "drizzle-orm";
 import { storage } from "../storage";
@@ -344,32 +345,22 @@ export function registerSystemRoutes(app: Express): void {
       const completedPayments = payments.filter((p: any) => p.estado === 'completado');
       const totalIncome = completedPayments.reduce((sum: number, p: any) => sum + p.monto_centavos, 0);
       
-      const pendingCharges = charges.filter((c: any) => c.estado === 'pendiente');
-      const totalPending = pendingCharges.reduce((sum: number, c: any) => sum + c.monto_base_centavos, 0);
-      
-      const overdueCharges = charges.filter((c: any) => {
-        const vencimiento = new Date(c.fecha_vencimiento);
-        const hoy = new Date();
-        return c.estado === 'pendiente' && vencimiento < hoy;
-      });
-      const totalOverdue = overdueCharges.reduce((sum: number, c: any) => sum + c.monto_base_centavos, 0);
+      // P8: pendiente, vencido y alumnos con saldo salen de la cartera única (saldo neto de cargos abiertos, parciales incluidos).
+      const cartera = (await pool.query(portfolioTotalsSql(), [campusId])).rows[0] as any;
+      const totalPending = Number(cartera.pendiente_centavos);
+      const totalOverdue = Number(cartera.vencido_centavos);
 
       // Calcular tasa de cobranza
       const totalCharges = charges.reduce((sum: number, c: any) => sum + c.monto_base_centavos, 0);
       const collectionRate = totalCharges > 0 ? (totalIncome / totalCharges) * 100 : 0;
 
-      // Estudiantes con saldo pendiente
-      const studentsWithBalance = new Set();
-      pendingCharges.forEach((charge: any) => {
-        studentsWithBalance.add(charge.student_id);
-      });
 
       const financialSummary = {
         total_income: totalIncome,
         total_pending: totalPending,
         total_overdue: totalOverdue,
         collection_rate: collectionRate,
-        students_with_balance: studentsWithBalance.size,
+        students_with_balance: Number(cartera.alumnos_con_adeudo),
         active_students: students.filter((s: any) => s.status === 'activo').length
       };
 

@@ -2,6 +2,7 @@ import { SCHOOL_TODAY_SQL, schoolDateSQL } from "@shared/school-date";
 import { schoolCycleForDate } from "../lib/charge-period";
 import { familyNumber } from "../lib/family-service";
 import { isIsoCalendarDate } from "../lib/config-input";
+import { OPEN_BALANCES_SQL, studentRiskSql } from "../lib/portfolio";
 import type { Express } from "express";
 import { centavos, FinancialInputError, installments, isoFinancialDate, monthlyDueDate, splitInstallments } from "../lib/financial-input";
 import { pool, db } from "../db";
@@ -930,22 +931,11 @@ export function registerMiscRoutes(app: Express): void {
     }
     const campusId = user?.campus_id;
     try {
-      const rows = await pool.query(`
-        SELECT s.id AS student_id, CONCAT(s.nombres,' ',s.apellido_paterno) AS estudiante,
-          CONCAT(g.nombres,' ',g.apellido_paterno) AS nombre_familia, s.nivel_escolar AS nivel,
-          COALESCE(SUM(CASE WHEN c.estado='pendiente' THEN c.monto_base_centavos ELSE 0 END),0) AS adeudo_centavos,
-          COALESCE(MAX(${SCHOOL_TODAY_SQL} - c.fecha_vencimiento::date) FILTER (WHERE c.estado='pendiente' AND c.fecha_vencimiento < ${SCHOOL_TODAY_SQL}),0) AS dias_vencido,
-          COALESCE(ROUND(COUNT(p.id) FILTER (WHERE p.created_at > NOW()-INTERVAL '6 months')::numeric /
-            NULLIF(COUNT(c2.id) FILTER (WHERE c2.created_at > NOW()-INTERVAL '6 months'),0)*100),0) AS tasa_pago_historica
-        FROM students s
-        LEFT JOIN student_guardian sg ON sg.student_id=s.id
-        LEFT JOIN guardians g ON g.id=sg.guardian_id
-        LEFT JOIN charges c ON c.student_id=s.id AND c.estado='pendiente'
-        LEFT JOIN payments p ON p.charge_id IN (SELECT id FROM charges WHERE student_id=s.id)
-        LEFT JOIN charges c2 ON c2.student_id=s.id
-        WHERE s.campus_id=$1 GROUP BY s.id,s.nombres,s.apellido_paterno,g.nombres,g.apellido_paterno,s.nivel_escolar
-        ORDER BY adeudo_centavos DESC LIMIT 200
-      `, [campusId]);
+      // P8: misma cartera y mismo cálculo que /api/riesgo/semaforo/:campusId (saldo neto con parciales, sin unir pagos y tutores).
+      const rows = await pool.query(
+        studentRiskSql({ nameExpr: "CONCAT(s.nombres, ' ', s.apellido_paterno)", limit: 200 }),
+        [campusId],
+      );
       const familias = (rows.rows as any[]).map(f => {
         const diasVencido = Number(f.dias_vencido||0), adeudo = Number(f.adeudo_centavos||0), tasaPago = Number(f.tasa_pago_historica||0);
         let score = 100;
@@ -969,7 +959,8 @@ export function registerMiscRoutes(app: Express): void {
       const campusId = (req as any).user?.campus_id;
       const [paymentsRows, chargesRows, studentsRows, speiRows] = await Promise.all([
         pool.query(`SELECT COALESCE(SUM(p.monto_centavos),0) as total FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND ${schoolDateSQL("p.created_at")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId]),
-        pool.query(`SELECT COALESCE(SUM(c.monto_base_centavos),0) as total FROM charges c JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND c.estado='pendiente'`, [campusId]),
+        // P8: la mora se mide sobre la cartera pendiente única.
+        pool.query(`SELECT COALESCE(SUM(b.saldo_centavos),0) as total FROM (${OPEN_BALANCES_SQL}) b JOIN students s ON s.id = b.student_id WHERE s.campus_id = $1 AND b.saldo_centavos > 0`, [campusId]),
         pool.query(`SELECT COUNT(*) as total FROM students WHERE campus_id=$1 AND status='activo'`, [campusId]),
         pool.query(`SELECT COUNT(*) as cnt FROM bank_transactions WHERE campus_id=$1 AND estado_conciliacion='pendiente'`, [campusId]),
       ]);
@@ -1953,7 +1944,8 @@ export function registerMiscRoutes(app: Express): void {
       const [studentsRows, paymentsRows, chargesRows] = await Promise.all([
         pool.query(`SELECT COUNT(*) as total FROM students WHERE campus_id=$1`, [campusId]),
         pool.query(`SELECT COALESCE(SUM(p.monto_centavos),0) as total FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1`, [campusId]),
-        pool.query(`SELECT COALESCE(SUM(c.monto_base_centavos),0) as pendiente FROM charges c JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND c.estado='pendiente'`, [campusId]),
+        // P8: pendiente = cartera única (saldo neto de cargos abiertos).
+        pool.query(`SELECT COALESCE(SUM(b.saldo_centavos),0) as pendiente FROM (${OPEN_BALANCES_SQL}) b JOIN students s ON s.id = b.student_id WHERE s.campus_id = $1 AND b.saldo_centavos > 0`, [campusId]),
       ]);
       res.json({
         total_students: Number((studentsRows.rows[0] as any)?.total || 0),

@@ -20,6 +20,7 @@ import { cashRefundOutflows } from "../lib/refund-cash";
 import { familyCreditExceptions } from "../lib/family-credit-service";
 import { chargeBalance } from "../../shared/charge-balance";
 import { CashClosedError, assertCashDayOpen, lockCashDay } from "../lib/cash-closure";
+import { OPEN_BALANCES_SQL, studentRiskSql } from "../lib/portfolio";
 
 function fechaCiudadDeMexico(): string {
   return schoolDate();
@@ -561,7 +562,8 @@ export function registerConciliacionRoutes(app: Express): void {
       const [studentsRows, paymentsRows, chargesRows] = await Promise.all([
         pool.query(`SELECT COUNT(*) as total FROM students WHERE campus_id = $1 AND status = 'activo'`, [campusId]),
         pool.query(`SELECT COALESCE(SUM(p.monto_centavos),0) as total FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND ${schoolDateSQL("p.created_at")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId]),
-        pool.query(`SELECT COALESCE(SUM(c.monto_base_centavos),0) as total, COUNT(*) as cnt FROM charges c JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND c.estado='pendiente'`, [campusId]),
+        // P8: la mora se mide sobre la cartera pendiente única (saldo neto de cargos abiertos).
+        pool.query(`SELECT COALESCE(SUM(b.saldo_centavos),0) AS total, COUNT(*) AS cnt FROM (${OPEN_BALANCES_SQL}) b JOIN students s ON s.id = b.student_id WHERE s.campus_id = $1 AND b.saldo_centavos > 0`, [campusId]),
       ]);
       const ingresosRaw = Number((paymentsRows.rows[0] as any)?.total || 0);
       const pendienteRaw = Number((chargesRows.rows[0] as any)?.total || 0);
@@ -602,31 +604,11 @@ export function registerConciliacionRoutes(app: Express): void {
     try {
       const campusId = parseInt(req.params.campusId) || req.user?.campus_id;
       if (!await checkCampusAccess(campusId, req.user, res)) return;
-      const rows = await pool.query(`
-        SELECT
-          s.id AS student_id,
-          CONCAT(s.nombres, ' ', s.apellido_paterno) AS estudiante,
-          CONCAT(g.nombres, ' ', g.apellido_paterno) AS nombre_familia,
-          s.nivel_escolar AS nivel,
-          COALESCE(SUM(CASE WHEN c.estado='pendiente' THEN c.monto_base_centavos ELSE 0 END), 0) AS adeudo_centavos,
-          COALESCE(MAX(${SCHOOL_TODAY_SQL} - c.fecha_vencimiento::date) FILTER (WHERE c.estado='pendiente' AND c.fecha_vencimiento<${SCHOOL_TODAY_SQL}), 0) AS dias_vencido,
-          COALESCE(
-            ROUND(
-              (COUNT(p.id) FILTER (WHERE p.created_at > NOW() - INTERVAL '6 months'))::numeric /
-              NULLIF(COUNT(c2.id) FILTER (WHERE c2.created_at > NOW() - INTERVAL '6 months'), 0) * 100
-            ), 0
-          ) AS tasa_pago_historica
-        FROM students s
-        LEFT JOIN student_guardian sg ON sg.student_id = s.id
-        LEFT JOIN guardians g ON g.id = sg.guardian_id
-        LEFT JOIN charges c ON c.student_id = s.id AND c.estado='pendiente'
-        LEFT JOIN payments p ON p.charge_id IN (SELECT id FROM charges WHERE student_id=s.id)
-        LEFT JOIN charges c2 ON c2.student_id = s.id
-        WHERE s.campus_id = $1
-        GROUP BY s.id, s.nombres, s.apellido_paterno, g.nombres, g.apellido_paterno, s.nivel_escolar
-        ORDER BY adeudo_centavos DESC
-        LIMIT 200
-      `, [campusId]);
+      // P8: adeudo y días vencidos desde la cartera única (saldo neto, parciales incluidos), sin unir pagos y tutores en una sola consulta.
+      const rows = await pool.query(
+        studentRiskSql({ nameExpr: "CONCAT(s.nombres, ' ', s.apellido_paterno)", limit: 200 }),
+        [campusId],
+      );
 
       const familias = (rows.rows as any[]).map(f => {
         const diasVencido = Number(f.dias_vencido || 0);

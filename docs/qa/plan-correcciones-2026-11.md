@@ -288,6 +288,33 @@ Detalle original del paquete:
 
 ### P8. Cifras confiables en dashboards y reportes
 
+**Estado: implementado el 30-nov-2026, pendiente de tu commit.** Cubre Q-53, Q-54, Q-55, Q-56 y Q-57, con las definiciones que confirmaste: **cartera pendiente** = saldo neto (monto menos beca, más recargo, menos lo aplicado) de los cargos abiertos; **vencida** = la parte con vencimiento anterior a la fecha escolar de hoy, parciales incluidos; **alumno con adeudo** = saldo neto pendiente mayor a cero. Sin migración.
+
+Una sola definición, en la librería nueva `server/lib/portfolio.ts` (`OPEN_BALANCES_SQL`, `portfolioTotalsSql`, `studentRiskSql`). Un **cargo abierto** es el que no está pagado, cancelado, reestructurado ni condonado (agregué `condonado`: un cargo condonado ya no se debe). El saldo es el mismo que usa el cobro (`chargeBalance`).
+
+Dónde se aplicó:
+- **Dashboard administrativo** (`/api/admin/dashboard/:campusId`): por cobrar, vencido y alumnos con adeudo desde la cartera; **alumnos activos** pasa a ser el número de alumnos con status `activo` (antes, los que tenían algún cargo en el ciclo: por eso mostraba 105 y no 117); alertas de riesgo y desglose por nivel (antes dependían de un estado `vencido` que nada asigna).
+- **Reporte del consejo:** `pendiente` y `vencido` reales (antes, `facturado - ingresos` del periodo y un 40% inventado del pendiente); top de deudores con una fila por alumno y su saldo neto.
+- **Dashboard del contador:** pendiente, vencido y alumnos con saldo desde la cartera (antes, suma en memoria de montos base de cargos `pendiente`).
+- **Antigüedad de saldos:** ya calculaba el saldo neto; solo se agregó `condonado`.
+- **Semáforo y reporte de riesgo** (incluido el alias sin `campusId`, que es el que usa la interfaz): una sola consulta compartida, con adeudo por alumno desde la cartera y la tasa de pago con conteos separados. Antes unía pagos, cargos y tutores en una sola consulta, de modo que el adeudo se multiplicaba (24 veces en el caso de 2 tutores con 3 pagos históricos) y el cargo con pago parcial no aparecía. Ahora hay una sola fila por alumno y el tutor mostrado es el responsable de pago.
+- **Morosos, comandos (y su alias) y el alias del dashboard:** misma cartera; morosos incluye los parciales.
+
+Cambios de contrato que conviene saber:
+- Las cifras de **pendiente, vencido y top de deudores del consejo** ya no dependen del periodo seleccionado: son la cartera actual del campus.
+- El **semáforo de riesgo** pasa de una fila por alumno y tutor a una fila por alumno.
+- Los números del dashboard y los reportes **van a cambiar** respecto a lo que mostraban antes; es lo esperado: antes sumaban montos base sin beca ni recargo ni pagos.
+
+Verificación: `server/tests/portfolio-consistency.test.ts` (8 pruebas sobre un campus controlado con cifras calculadas a mano: cargos vencido, con beca y parcial, por vencer, cancelado, reestructurado, condonado, pagado, alumno inactivo y un alumno con 2 tutores y 3 pagos históricos); con el código anterior fallan las 7 que ya existían al probarse y con el nuevo pasan las 8. `server/tests`: 1569 pasan, salvo los 2 archivos sin `DATABASE_URL` en mi shell. Seguridad: 52 archivos y 1349 pruebas. `tsc` sin errores. e2e completo: 116 pasan y 15 se omiten. QA fase 6: **43 pasan y 1 falla** (la ruta pública `/cuentas`, que es del paquete P12); ya pasan las cuatro de cifras, las dos de semáforo y la de exportación de admisiones. Fase 4: 36 de 36. Fase 2: 7 de 7.
+
+Pendiente o no verificado de P8:
+- El **asistente** (`server/assistant-actions.ts`) tiene sus propias consultas de pendiente y morosidad que no se unificaron; sus cifras pueden diferir de las pantallas.
+- El **dashboard del contador** calcula los ingresos con pagos en estado `completado`, y el resto del sistema usa `exitoso`; no lo toqué ni verifiqué si siempre sale en cero.
+- La **antigüedad de saldos** limita el detalle a 5000 filas, y su total es la suma de ese detalle; con más de 5000 cargos abiertos el total se truncaría.
+- No revisé a mano las pantallas con las cifras nuevas ni comparé contra datos reales de producción.
+
+Detalle original del paquete:
+
 | | |
 |---|---|
 | Defectos | Q-54 (riesgo y semáforo inflan el adeudo), Q-55 (omiten cargos vencidos con pago parcial), Q-53 (la cartera pendiente cambia entre cuatro pantallas), Q-56 (el vencido cambia entre tres), Q-57 (conteos del dashboard) |

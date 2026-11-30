@@ -14,6 +14,7 @@ import { insertInstitutionalInfoSchema } from "@shared/schema";
 import { getAcademicLevel } from "@shared/academic-levels";
 import { pickStudentCreateFields, STUDENT_PUBLIC_COLUMNS_SQL } from "../lib/student-input";
 import { csvToObjects } from "../lib/csv-parse";
+import { OPEN_BALANCES_SQL, OVERDUE_SQL, portfolioTotalsSql } from "../lib/portfolio";
 import { splitStudentName } from "../lib/student-name";
 import { seedAdmissionsData } from "../seed-admissions-data";
 import * as XLSX from "xlsx";
@@ -262,20 +263,27 @@ export function registerAdminRoutes(app: Express): void {
       const cicloRes = await pool.query(`
         SELECT
           COALESCE(SUM(c.monto_base_centavos), 0)                                                          AS facturado,
-          COALESCE(SUM(CASE WHEN c.estado = 'pagado'                 THEN c.monto_base_centavos END), 0)   AS cobrado,
-          COALESCE(SUM(CASE WHEN c.estado IN ('pendiente','parcial') THEN c.monto_base_centavos END), 0)   AS por_cobrar,
-          COALESCE(SUM(CASE WHEN c.estado = 'vencido'                THEN c.monto_base_centavos END), 0)   AS vencido,
-          COUNT(DISTINCT s.id)                                                                              AS alumnos_activos,
-          COUNT(DISTINCT CASE WHEN c.estado = 'vencido' THEN s.id END)                                     AS alumnos_con_adeudo
+          COALESCE(SUM(CASE WHEN c.estado = 'pagado'                 THEN c.monto_base_centavos END), 0)   AS cobrado
         FROM charges c
         JOIN students s ON c.student_id = s.id
         WHERE s.campus_id = $1 AND c.ciclo_escolar = $${baseParams.length + 1} ${nivelClause}
       `, [...baseParams, ciclo]);
 
-      const cr            = cicloRes.rows[0] as any;
+      // P8: por cobrar, vencido y alumnos con adeudo salen de la cartera única (saldo neto de cargos abiertos, parciales incluidos),
+      // y los alumnos activos son los alumnos con status activo del campus (antes: alumnos con algún cargo del ciclo).
+      const carteraRes = await pool.query(
+        portfolioTotalsSql({ ciclo: true, nivel: rawNivel !== "all" && Boolean(rawNivel) }),
+        rawNivel !== "all" && rawNivel ? [campusId, ciclo, rawNivel] : [campusId, ciclo],
+      );
+      const activosRes = await pool.query(
+        `SELECT COUNT(*)::int AS n FROM students s WHERE s.campus_id = $1 AND s.status = 'activo' ${nivelClause}`,
+        baseParams,
+      );
+
+      const cr            = { ...(cicloRes.rows[0] as any), ...(carteraRes.rows[0] as any) };
       const facturado     = Number(cr.facturado);
       const cobrado_ciclo = Number(cr.cobrado);
-      const alumnos_act   = Number(cr.alumnos_activos);
+      const alumnos_act   = Number((activosRes.rows[0] as any).n);
       const alumnos_deb   = Number(cr.alumnos_con_adeudo);
 
       // ── 2. Pulso del mes ────────────────────────────────────────────────────
@@ -310,10 +318,10 @@ export function registerAdminRoutes(app: Express): void {
         `, [campusId, hoy, en7dias]),
         pool.query(`
           SELECT COUNT(DISTINCT s.id) AS cnt
-          FROM charges c JOIN students s ON c.student_id = s.id
+          FROM (${OPEN_BALANCES_SQL}) b JOIN students s ON s.id = b.student_id
           WHERE s.campus_id = $1
-            AND c.estado = 'vencido'
-            AND c.fecha_vencimiento <= ${SCHOOL_TODAY_SQL} - INTERVAL '60 days'
+            AND b.saldo_centavos > 0
+            AND b.fecha_vencimiento::date <= ${SCHOOL_TODAY_SQL} - INTERVAL '60 days'
         `, [campusId]),
       ]);
 
@@ -331,11 +339,12 @@ export function registerAdminRoutes(app: Express): void {
           COALESCE(s.nivel_escolar, 'Sin nivel')                                                         AS nivel,
           COALESCE(SUM(c.monto_base_centavos), 0)                                                        AS facturado,
           COALESCE(SUM(CASE WHEN c.estado = 'pagado'  THEN c.monto_base_centavos END), 0)                AS cobrado,
-          COALESCE(SUM(CASE WHEN c.estado = 'vencido' THEN c.monto_base_centavos END), 0)                AS vencido,
+          COALESCE(SUM(b.saldo_centavos) FILTER (WHERE b.saldo_centavos > 0 AND ${OVERDUE_SQL()}), 0)    AS vencido,
           COUNT(DISTINCT s.id)                                                                            AS alumnos,
-          COUNT(DISTINCT CASE WHEN c.estado = 'vencido' THEN s.id END)                                   AS alumnos_adeudo
+          COUNT(DISTINCT s.id) FILTER (WHERE b.saldo_centavos > 0)                                        AS alumnos_adeudo
         FROM charges c
         JOIN students s ON c.student_id = s.id
+        LEFT JOIN (${OPEN_BALANCES_SQL}) b ON b.charge_id = c.id
         WHERE s.campus_id = $1 AND c.ciclo_escolar = $2
         GROUP BY s.nivel_escolar
         ORDER BY s.nivel_escolar NULLS LAST
@@ -346,8 +355,8 @@ export function registerAdminRoutes(app: Express): void {
         ciclo_metrics: {
           facturado,
           cobrado:              cobrado_ciclo,
-          por_cobrar:           Number(cr.por_cobrar),
-          vencido:              Number(cr.vencido),
+          por_cobrar:           Number(cr.pendiente_centavos),
+          vencido:              Number(cr.vencido_centavos),
           pct_cumplimiento:     facturado > 0 ? Math.round(cobrado_ciclo / facturado * 100) : 0,
           alumnos_activos:      alumnos_act,
           alumnos_al_corriente: alumnos_act - alumnos_deb,

@@ -17,6 +17,7 @@ import { z } from "zod/v4";
 import { resolveEffectiveScholarship } from "../lib/scholarship-engine";
 import { applyMonthlySurcharges } from "../lib/surcharge-accrual";
 import { chargeBalance } from "../../shared/charge-balance";
+import { OPEN_BALANCES_SQL, OVERDUE_SQL } from "../lib/portfolio";
 import { CashClosedError, assertCashDayOpen } from "../lib/cash-closure";
 import {
   billingPeriodForConcept,
@@ -414,13 +415,14 @@ export function registerChargesRoutes(app: Express): void {
       }
       const campusId = req.user.campus_id;
       const rows = await pool.query(`
+        -- P8: morosos = alumnos con saldo neto vencido (parciales incluidos), desde la cartera única.
         SELECT s.id, CONCAT(s.nombres, ' ', s.apellido_paterno) AS nombre_completo,
           s.nivel_escolar, s.grado, s.grupo,
-          COALESCE(SUM(c.monto_base_centavos),0) AS adeudo_centavos,
-          COUNT(c.id) AS cargos_vencidos
-        FROM students s
-        JOIN charges c ON c.student_id = s.id
-        WHERE s.campus_id = $1 AND c.estado = 'pendiente' AND c.fecha_vencimiento < ${SCHOOL_TODAY_SQL}
+          COALESCE(SUM(b.saldo_centavos),0) AS adeudo_centavos,
+          COUNT(b.charge_id) AS cargos_vencidos
+        FROM (${OPEN_BALANCES_SQL}) b
+        JOIN students s ON s.id = b.student_id
+        WHERE s.campus_id = $1 AND b.saldo_centavos > 0 AND ${OVERDUE_SQL()}
         GROUP BY s.id, s.nombres, s.apellido_paterno, s.nivel_escolar, s.grado, s.grupo
         ORDER BY adeudo_centavos DESC
       `, [campusId]);

@@ -29,6 +29,7 @@ import { SCHOOL_TODAY_SQL } from "@shared/school-date";
 import type { Express } from "express";
 import { pool }    from "../db";
 import { authenticateToken, hasPermissionForUser } from "./shared";
+import { studentRiskSql } from "../lib/portfolio";
 import { MODULES, ACTIONS } from "@shared/permissions";
 import {
   exportReport,
@@ -106,53 +107,8 @@ async function fetchRiesgoData(
 
   const extraWhere = extra.length ? "AND " + extra.join(" AND ") : "";
 
-  const sql = `
-    SELECT
-      s.id                                                                    AS student_id,
-      s.nombre_completo                                                       AS estudiante,
-      COALESCE((
-        SELECT CONCAT(g.nombres, ' ', g.apellido_paterno)
-        FROM   student_guardian sg
-        JOIN   guardians g ON g.id = sg.guardian_id
-        WHERE  sg.student_id = s.id
-        ORDER  BY sg.guardian_id LIMIT 1
-      ), '')                                                                  AS nombre_familia,
-      COALESCE(s.nivel_escolar, '')                                           AS nivel,
-      COALESCE(s.grado,         '')                                           AS grado,
-      COALESCE(s.grupo,         '')                                           AS grupo,
-      -- adeudo = suma de cargos pendientes
-      COALESCE(
-        SUM(CASE WHEN c.estado = 'pendiente' THEN c.monto_base_centavos ELSE 0 END),
-        0
-      )                                                                       AS adeudo_centavos,
-      -- dias_vencido = max días vencidos entre cargos pendientes vencidos
-      COALESCE(
-        MAX(GREATEST(0, ${SCHOOL_TODAY_SQL} - c.fecha_vencimiento::date)::int)
-        FILTER (WHERE c.estado = 'pendiente' AND c.fecha_vencimiento::date < ${SCHOOL_TODAY_SQL}),
-        0
-      )                                                                       AS dias_vencido,
-      -- tasa_pago_historica = pagos / cargos en últimos 6 meses (%)
-      COALESCE(
-        ROUND(
-          (COUNT(p.id)  FILTER (WHERE p.created_at  > NOW() - INTERVAL '6 months'))::numeric /
-          NULLIF(
-            COUNT(c2.id) FILTER (WHERE c2.created_at > NOW() - INTERVAL '6 months'),
-            0
-          ) * 100
-        ),
-        0
-      )                                                                       AS tasa_pago_historica
-    FROM   students s
-    LEFT JOIN charges  c  ON c.student_id  = s.id
-    LEFT JOIN payments p  ON p.charge_id  IN (SELECT id FROM charges WHERE student_id = s.id)
-    LEFT JOIN charges  c2 ON c2.student_id = s.id
-    WHERE  s.campus_id = $1
-      ${extraWhere}
-    GROUP  BY s.id, s.nombre_completo, s.nivel_escolar, s.grado, s.grupo
-    HAVING COUNT(c2.id) > 0
-    ORDER  BY adeudo_centavos DESC, s.nombre_completo
-    LIMIT  500
-  `;
+  // P8: misma cartera y mismo cálculo que el semáforo (adeudo neto con parciales; tasa de pago con conteos separados).
+  const sql = studentRiskSql({ nameExpr: "s.nombre_completo", extraWhere: extraWhere, requireCharges: true, limit: 500 });
 
   const result = await pool.query(sql, values);
 

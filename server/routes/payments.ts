@@ -549,7 +549,8 @@ export function registerPaymentRoutes(app: Express): void {
       let jsonData: any[];
       
       if (req.file.mimetype === 'text/csv' || req.file.mimetype === 'text/tab-separated-values' || req.file.originalname?.endsWith('.tsv')) {
-        const csvData = req.file.buffer.toString();
+        // Q-22: Excel guarda el CSV con BOM; sin quitarlo la primera columna se lee mal y falla todo el archivo.
+        const csvData = req.file.buffer.toString().replace(/^﻿/, '');
         // Filter out comment lines starting with #
         const filteredLines = csvData.split('\n').filter(line => !line.trim().startsWith('#') && line.trim() !== '');
         const cleanCsvData = filteredLines.join('\n');

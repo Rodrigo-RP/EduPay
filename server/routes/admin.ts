@@ -13,6 +13,8 @@ import { students, guardians, student_guardian, charges, payments, concepts, sch
 import { insertInstitutionalInfoSchema } from "@shared/schema";
 import { getAcademicLevel } from "@shared/academic-levels";
 import { pickStudentCreateFields, STUDENT_PUBLIC_COLUMNS_SQL } from "../lib/student-input";
+import { csvToObjects } from "../lib/csv-parse";
+import { splitStudentName } from "../lib/student-name";
 import { seedAdmissionsData } from "../seed-admissions-data";
 import * as XLSX from "xlsx";
 import { z } from "zod/v4";
@@ -796,6 +798,9 @@ export function registerAdminRoutes(app: Express): void {
            grupo = COALESCE($9, grupo),
            turno = COALESCE($10, turno),
            status = COALESCE($11, status),
+           nombre_completo = CASE WHEN $14::boolean
+             THEN btrim(regexp_replace(concat_ws(' ', COALESCE($1, nombres), COALESCE($2, apellido_paterno), COALESCE($3, apellido_materno)), '\\s+', ' ', 'g'))
+             ELSE nombre_completo END,
            updated_at = NOW()
          WHERE id = $12 AND campus_id = $13`,
         [
@@ -804,6 +809,8 @@ export function registerAdminRoutes(app: Express): void {
           nivel_escolar || null, grado || null, grupo || null, turno || null,
           status || null,
           studentId, campusId,
+          // Q-12: si cambia el nombre o un apellido, el nombre completo se recompone.
+          Boolean(nombres || apellido_paterno || apellido_materno),
         ]
       );
 
@@ -905,22 +912,12 @@ export function registerAdminRoutes(app: Express): void {
       
       // Process file based on type
       if (file.mimetype === 'text/csv') {
-        // Parse CSV
-        const csvContent = file.buffer.toString('utf-8').replace(/^\uFEFF/, ''); // Remove BOM
-        const lines = csvContent.split('\n').filter(line => line.trim());
-        
-        if (lines.length < 2) {
+        // Q-21: lector de CSV real (comas y saltos de l\u00EDnea entre comillas, comillas escapadas, BOM, CRLF).
+        const csvObjects = csvToObjects(file.buffer.toString('utf-8'));
+        if (csvObjects.length === 0) {
           return res.status(400).json({ message: "El archivo CSV debe tener al menos una fila de encabezados y una fila de datos" });
         }
-        
-        const headers = lines[0].split(',').map(h => h.replace(/"/g, '').trim());
-        
-        for (let i = 1; i < lines.length; i++) {
-          const values = lines[i].split(',').map(v => v.replace(/"/g, '').trim());
-          const obj: any = {};
-          headers.forEach((header, index) => {
-            obj[header] = values[index] || '';
-          });
+        for (const obj of csvObjects) {
           // Filtro de fila: acepta las mismas variantes que el mapeo de columnas
           if (obj['Nombre Completo'] || obj['nombre_completo'] || obj['Nombre'] ||
               obj['CURP'] || obj['curp']) {
@@ -949,18 +946,24 @@ export function registerAdminRoutes(app: Express): void {
         
         try {
           // Map column names (flexible mapping)
+          const fullName = String(row['Nombre Completo'] || row['nombre_completo'] || row['Nombre'] || '').trim();
+          // Q-21: el nombre completo se separa en nombres y apellidos (heurística documentada en student-name.ts).
+          const nameParts = splitStudentName(fullName);
           const studentData = {
             campus_id: user.campus_id,
             tenant_id: user.tenant_id,  // SIEMPRE del JWT
-            curp: row['CURP'] || row['curp'] || '',
-            nombres: row['Nombre Completo'] || row['nombre_completo'] || row['Nombre'] || '',
-            grado: row['Grado'] || row['grado'] || '',
-            grupo: row['Grupo'] || row['grupo'] || '',
-            status: row['Estatus'] || row['status'] || row['Status'] || 'activo'
+            curp: String(row['CURP'] || row['curp'] || ''),
+            nombres: nameParts.nombres,
+            apellido_paterno: nameParts.apellido_paterno,
+            apellido_materno: nameParts.apellido_materno,
+            nombre_completo: [nameParts.nombres, nameParts.apellido_paterno, nameParts.apellido_materno].filter(Boolean).join(' '),
+            grado: String(row['Grado'] || row['grado'] || ''),
+            grupo: String(row['Grupo'] || row['grupo'] || ''),
+            status: String(row['Estatus'] || row['status'] || row['Status'] || 'activo')
           };
 
           // Validate required fields
-          if (!studentData.nombres.trim()) {
+          if (!fullName) {
             errors.push(`Fila ${rowNum}: Nombre completo es requerido`);
             continue;
           }
@@ -1013,6 +1016,7 @@ export function registerAdminRoutes(app: Express): void {
 
       const createdStudents: any[] = [];
       const creationErrors: string[] = [];
+      let skippedDuplicates = 0;
 
       const client = await pool.connect();
       try {
@@ -1023,17 +1027,33 @@ export function registerAdminRoutes(app: Express): void {
           const sp = `sp_stu_${i}`;
           await client.query(`SAVEPOINT ${sp}`);
           try {
+            // Q-21: reimportar el mismo archivo no duplica: se omite al alumno que ya existe en el campus
+            // (mismo nombre completo sin distinguir mayúsculas, o misma CURP).
+            const existing = await client.query(
+              `SELECT 1 FROM students
+                WHERE tenant_id = $1 AND campus_id = $2
+                  AND (lower(btrim(nombre_completo)) = lower($3) OR ($4::text IS NOT NULL AND curp = $4))
+                LIMIT 1`,
+              [studentData.tenant_id, studentData.campus_id, studentData.nombre_completo, studentData.curp || null],
+            );
+            if (existing.rows.length) {
+              skippedDuplicates++;
+              await client.query(`RELEASE SAVEPOINT ${sp}`);
+              continue;
+            }
             const result = await client.query(
               `INSERT INTO students
-                 (campus_id, tenant_id, nombres, nombre_completo, curp,
+                 (campus_id, tenant_id, nombres, apellido_paterno, apellido_materno, nombre_completo, curp,
                   grado, grupo, status)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-               RETURNING *`,
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+               RETURNING ${STUDENT_PUBLIC_COLUMNS_SQL}`,
               [
                 studentData.campus_id,
                 studentData.tenant_id,
                 studentData.nombres,
-                studentData.nombres,   // nombre_completo ← NOT NULL en la DB real
+                studentData.apellido_paterno,
+                studentData.apellido_materno,
+                studentData.nombre_completo,   // NOT NULL en la DB real
                 studentData.curp  || null,
                 studentData.grado || null,
                 studentData.grupo || 'A',
@@ -1058,6 +1078,7 @@ export function registerAdminRoutes(app: Express): void {
             message: 'Importación completada',
             total_processed: jsonData.length,
             successful: createdStudents.length,
+            skipped_duplicates: skippedDuplicates,
             errors: [...errors, ...creationErrors],
             created_students: [],
           });

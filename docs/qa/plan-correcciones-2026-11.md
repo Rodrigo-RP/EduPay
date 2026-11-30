@@ -326,6 +326,31 @@ Detalle original del paquete:
 
 ### P10. Importaciones y datos de alumnos
 
+**Estado: implementado el 30-nov-2026, pendiente de tu commit.** Cubre Q-12, Q-21 y Q-22. Sin migración y sin dependencias nuevas.
+
+Qué cambió (`server/routes/admin.ts`, `server/routes/payments.ts` y dos librerías nuevas):
+- **Q-22:** la importación incremental (`/api/import/data/...`) quita el BOM de UTF-8 antes de leer el CSV. Con el código anterior, un archivo con BOM importaba 0 de 2 filas.
+- **Q-21, lectura:** la importación legada del botón de Estudiantes usa un lector de CSV real (`server/lib/csv-parse.ts`, RFC 4180): comas y saltos de línea entre comillas, comillas escapadas, CRLF y BOM.
+- **Q-21, nombres:** el "Nombre Completo" se separa en nombres, apellido paterno y materno (`server/lib/student-name.ts`). Es una heurística: con coma se lee "Apellidos, Nombres"; sin coma y con 3 o más términos, los dos últimos son apellidos; con 2, nombre y apellido paterno. `nombre_completo` se compone con esas partes.
+- **Q-21, duplicados:** reimportar el mismo archivo no duplica. Se omite al alumno cuyo nombre completo (sin distinguir mayúsculas) o CURP ya existe en el campus; la respuesta trae `skipped_duplicates`. La inserción deja de usar `RETURNING *` para no devolver credenciales.
+- **Q-12:** al editar `nombres` o un apellido, `nombre_completo` se recompone; editar otro dato no lo toca.
+
+Decisión previa: no retiré la importación legada. Arreglarla es más seguro que borrar una función sin tu confirmación. La importación incremental ya trae apellidos en columnas separadas, así que sigo recomendando usar solo esa a futuro.
+
+Cambios de contrato que conviene saber:
+- Un alumno importado por la vía legada ahora queda con apellidos separados; antes quedaba todo en `nombres`. La separación es una suposición: un nombre de pila compuesto sin coma ("Juan Carlos López") se parte como "Juan" y "Carlos López"; conviene revisar la primera carga.
+- Los alumnos ya importados antes de este cambio siguen con el nombre completo dentro de `nombres`; no hice migración de datos.
+- La duplicación se detecta por nombre completo exacto o CURP: dos alumnos distintos con el mismo nombre en el mismo campus ya no se pueden importar juntos por esta vía.
+
+Verificación: `server/tests/student-import-integrity.test.ts` (5 pruebas); con el código anterior fallan SI-03, SI-04 y SI-05 (con BOM importaba 0 de 2) y pasan con el nuevo. `server/tests` completo: 1554 pasan, salvo los 2 archivos sin `DATABASE_URL` en mi shell. Seguridad: 52 archivos y 1349 pruebas. `tsc` sin errores. e2e completo: 116 pasan y 15 se omiten. QA fase 3, con el servidor reiniciado: 49 pasan y 3 fallan, todas de otros paquetes (B-31 es Q-11; B-43 es Q-31; B-57 es Q-32). Ya pasan B-04, B-06 y las dos de BOM y `.txt` de B-18.
+
+Pendiente o no verificado de P10:
+- No revisé a mano la pantalla de Estudiantes ni el botón de importación con un archivo real de Excel.
+- No probé XLSX en la vía legada: la corrección es del CSV.
+- La importación incremental sigue sin su propio lector de CSV (usa `XLSX.read`); solo se corrigió el BOM.
+
+Detalle original del paquete:
+
 | | |
 |---|---|
 | Defectos | Q-21 (importación legada: comas entre comillas, nombre sin separar y duplicados), Q-22 (CSV con BOM falla completo), Q-12 (`nombre_completo` desactualizado al editar) |

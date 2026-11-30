@@ -36,6 +36,11 @@ import {
 } from "../assistant-conversation-store";
 import { pool } from "../db";
 
+/** Diagnósticos: leen la configuración del campus y pueden repararla; piden permisos de configuración (Q-10). */
+function canUseDiagnostics(user: any): boolean {
+  return hasPermissionForUser(user, MODULES.SETTINGS, ACTIONS.READ) || hasPermissionForUser(user, MODULES.SETTINGS, ACTIONS.CONFIGURE);
+}
+
 function isContextualFollowUp(message: string, history: unknown): boolean {
   if (!Array.isArray(history)) return false;
   const hasAssistantContext = history.some(
@@ -494,6 +499,10 @@ export function registerAssistantRoutes(app: Express): void {
    */
   app.post("/api/assistant/diagnose", authenticateToken, async (req: any, res) => {
     try {
+      // Q-10: el diagnóstico lee la configuración del campus y, con autoFixConfirmed, la repara: exige permisos de configuración.
+      if (!canUseDiagnostics(req.user)) {
+        return res.status(403).json({ error: "Sin permisos para ejecutar diagnósticos." });
+      }
       const { module: moduleId, autoFixConfirmed = false } = req.body as {
         module?: string;
         autoFixConfirmed?: boolean;
@@ -509,6 +518,9 @@ export function registerAssistantRoutes(app: Express): void {
 
       if (!campusId || !tenantId) {
         return res.status(403).json({ error: "Sesión sin campus asignado." });
+      }
+      if (autoFixConfirmed === true && !hasPermissionForUser(req.user, MODULES.SETTINGS, ACTIONS.CONFIGURE)) {
+        return res.status(403).json({ error: "Sin permisos para aplicar reparaciones automáticas." });
       }
 
       const result = await runDiagnostic(moduleId, { campusId, tenantId, userId }, autoFixConfirmed);
@@ -603,7 +615,10 @@ export function registerAssistantRoutes(app: Express): void {
   /**
    * Lista los módulos diagnosticables.
    */
-  app.get("/api/assistant/modules", authenticateToken, (_req, res) => {
+  app.get("/api/assistant/modules", authenticateToken, (req: any, res) => {
+    if (!canUseDiagnostics(req.user)) {
+      return res.status(403).json({ error: "Sin permisos para ver los módulos diagnosticables." });
+    }
     return res.json(
       MODULE_CHECKS.map((m) => ({
         moduleId: m.moduleId,

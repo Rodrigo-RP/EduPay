@@ -987,6 +987,9 @@ export function registerMiscRoutes(app: Express): void {
   // /api/receivables — alias para cuentas por cobrar (dashboard-caja)
   app.get("/api/receivables", authenticateToken, async (req, res) => {
     try {
+      if (!hasPermissionForUser((req as any).user, MODULES.RECEIVABLES, ACTIONS.READ)) {
+        return res.status(403).json({ message: "Sin permisos para ver cuentas por cobrar" });
+      }
       const campusId = (req as any).user?.campus_id;
       const rows = await pool.query(`
         SELECT c.id, c.monto_base_centavos, c.estado, c.fecha_vencimiento,
@@ -1003,6 +1006,9 @@ export function registerMiscRoutes(app: Express): void {
   // /api/crm/prospects — prospectos para dashboard-admisiones
   app.get("/api/crm/prospects", authenticateToken, async (req, res) => {
     try {
+      if (!hasPermissionForUser((req as any).user, MODULES.CRM, ACTIONS.READ)) {
+        return res.status(403).json({ message: "Sin permisos para ver prospectos" });
+      }
       const campusId = (req as any).user?.campus_id;
       const rows = await pool.query(`SELECT * FROM crm_prospects WHERE campus_id=$1 ORDER BY created_at DESC LIMIT 200`, [campusId]);
       res.json(rows.rows);
@@ -1011,6 +1017,9 @@ export function registerMiscRoutes(app: Express): void {
 
   app.post("/api/crm/prospects", authenticateToken, async (req, res) => {
     try {
+      if (!hasPermissionForUser((req as any).user, MODULES.CRM, ACTIONS.UPDATE)) {
+        return res.status(403).json({ message: "Sin permisos para registrar prospectos" });
+      }
       const campusId = (req as any).user?.campus_id;
       const { nombre, email, telefono, nivel_interes, nivel_escolar, notas } = req.body;
       const row = await pool.query(`
@@ -1316,6 +1325,9 @@ export function registerMiscRoutes(app: Express): void {
   // /api/caja — alias resumen de caja (caja-conciliacion.tsx invalida esta key)
   app.get("/api/caja", authenticateToken, async (req, res) => {
     try {
+      if (!hasPermissionForUser((req as any).user, MODULES.RECEIVABLES, ACTIONS.READ)) {
+        return res.status(403).json({ message: "Sin permisos para ver el resumen de caja" });
+      }
       const campusId = (req as any).user?.campus_id;
       const [pagosRows, txRows] = await Promise.all([
         pool.query(`SELECT COUNT(*) as cnt, COALESCE(SUM(p.monto_centavos),0) as total FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND ${schoolDateSQL("p.created_at")}=${SCHOOL_TODAY_SQL}`, [campusId]),
@@ -1328,6 +1340,9 @@ export function registerMiscRoutes(app: Express): void {
   // /api/admin/charges — alias para cargos administrativos
   app.get("/api/admin/charges", authenticateToken, async (req, res) => {
     try {
+      if (!hasPermissionForUser((req as any).user, MODULES.CHARGES, ACTIONS.READ)) {
+        return res.status(403).json({ message: "Sin permisos para ver cargos" });
+      }
       const campusId = (req as any).user?.campus_id;
       const rows = await pool.query(`
         SELECT c.*,
@@ -1912,6 +1927,9 @@ export function registerMiscRoutes(app: Express): void {
   // /api/admin/dashboard — alias sin campusId (lee del JWT)
   app.get("/api/admin/dashboard", authenticateToken, async (req, res) => {
     try {
+      if (!hasPermissionForUser((req as any).user, MODULES.DASHBOARD, ACTIONS.READ)) {
+        return res.status(403).json({ message: "Sin permisos para ver el dashboard" });
+      }
       const campusId = (req as any).user?.campus_id;
       const [studentsRows, paymentsRows, chargesRows] = await Promise.all([
         pool.query(`SELECT COUNT(*) as total FROM students WHERE campus_id=$1`, [campusId]),

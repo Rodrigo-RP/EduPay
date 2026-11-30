@@ -203,6 +203,27 @@ Detalle original del paquete:
 
 ### P6. Autorización por módulo y por alcance
 
+**Estado, primera parte: implementada el 30-nov-2026, pendiente de tu commit.** Cubre Q-07, Q-10, Q-17 y Q-29, las que no piden decisión de producto. Falta la segunda parte (Q-08, Q-45, Q-58, Q-04).
+
+Qué cambió (`server/routes/misc.ts`, `system.ts`, `assistant.ts` y `conciliacion.ts`, sin migración):
+- **Q-07:** guarda de permiso en las seis lecturas. `/api/receivables`, `/api/caja` y `/api/dashboard/contador` piden `receivables.read`; `/api/admin/charges` pide `charges.read`; `/api/admin/dashboard` pide `dashboard.read`; `/api/crm/prospects` pide `crm.read` (y el alta, `crm.update`). Asistente y admisiones siguen entrando donde la matriz de roles les da el permiso (por ejemplo, el asistente lee cargos y el dashboard; admisiones lee cargos y prospectos).
+- **Q-10:** `/api/assistant/modules` y `/api/assistant/diagnose` piden `settings.read` o `settings.configure`; con `autoFixConfirmed` se exige `settings.configure`. El asistente, admisiones, el contador y el auxiliar contable reciben 403; administración de campus y superadmin sí.
+- **Q-29:** `/api/payment-rules` pide `settings.read` para leer y `settings.configure` para crear.
+- **Q-17 (parcial):** `/api/conciliacion/excepciones` y su contador usan el permiso `receivables.read` en lugar de una lista de roles (que incluía `asistente` y roles que no existen). El asistente recibe 403 y el auxiliar contable 200; de paso queda resuelto Q-15 para ese rol.
+
+Cambios de contrato que conviene saber:
+- Quien no tenga el permiso recibe 403 donde antes recibía 200: asistente y admisiones en `/api/receivables`, `/api/caja` y `/api/dashboard/contador`; admisiones en `/api/admin/dashboard`; roles sin `crm.read` (administración de campus, contador, auxiliar) en `/api/crm/prospects`. Las pantallas que llamaban esos endpoints con esos roles mostrarán el error (ya lo mostraban en otros casos; ver Q-15).
+- **No cambié** `/api/caja/pagos-efectivo` ni `/api/caja/estadisticas-conciliacion`: el asistente las sigue leyendo porque la prueba existente `estadisticas-fiscal-caja-guard.test.ts` (EFC-07) fija ese contrato. Q-17 las marcaba como inconsistentes; **decisión pendiente tuya**: ¿el asistente debe dejar de verlas?
+
+Verificación: `server/tests/module-guards.test.ts` (13 pruebas, matriz de siete roles); con el código anterior fallan 11 y con el nuevo pasan las 13. `server/tests` completo: 1534 pasan, salvo los 2 archivos que no cargan sin `DATABASE_URL` en mi shell. Seguridad: 52 archivos y 1349 pruebas. `tsc` sin errores. e2e completo: 116 pasan y 15 se omiten. Suites QA por separado, con el servidor reiniciado antes de cada una: fase 4, 35 pasan y 1 falla (Q-45); fase 6, 36 pasan y 8 fallan (cifras de reportes, búsqueda, `/cuentas` y la exportación de admisiones: P8, P9, P12 y Q-58); fase 2, 7 pasan; fase 3, 37 pasan y 15 fallan (validaciones y datos: P9 y P10). Ya pasan los casos de Q-10, Q-17 y Q-29, y el de D-18 (admisiones sin dashboard).
+
+Pendiente o no verificado de P6, primera parte:
+- Correr las cinco suites QA en una sola invocación contra el mismo servidor da 429 por el límite de peticiones (55 fallas falsas); hay que correrlas por separado o subir `AUTH_RATE_LIMIT_MAX`.
+- No revisé a mano las pantallas con los roles que ahora reciben 403 (dashboard de caja, dashboard de admisiones para administración de campus).
+- `/api/crm/prospects` ya no sirve a administración de campus; si el dashboard de admisiones debe verlo, hay que dar `crm.read` a ese rol.
+
+Detalle original del paquete:
+
 | | |
 |---|---|
 | Defectos | Q-07 (seis lecturas sin guarda), Q-08 y Q-45 (cruce de campus), Q-10 (asistente ejecuta diagnóstico con reparación automática), Q-29 (el asistente crea reglas de pago), Q-58 (admisiones exporta reportes que no puede consultar), Q-17 (el asistente lee excepciones bancarias), Q-04 (un administrador de campus otorga permisos de sistema) |

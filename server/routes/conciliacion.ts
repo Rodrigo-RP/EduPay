@@ -1841,9 +1841,9 @@ export function registerConciliacionRoutes(app: Express): void {
       if (!user?.tenant_id || !hasPermissionForUser(user, MODULES.PAYMENTS, ACTIONS.READ)) {
         return res.status(403).json({ message: "Sin permisos para ver excepciones" });
       }
-      const ROLES_OK = ['administrador_general','administrador_campus','super_admin','caja','auxiliar_caja','contador_general','asistente'];
+      // Q-17: decide el permiso (cuentas por cobrar), no una lista de roles: el asistente no lo tiene y el auxiliar contable sí.
       if (!campusId) return res.status(400).json({ message: "Campus requerido" });
-      if (!user?.is_super_admin && !ROLES_OK.includes(user?.role)) {
+      if (!user?.is_super_admin && !hasPermissionForUser(user, MODULES.RECEIVABLES, ACTIONS.READ)) {
         return res.status(403).json({ message: "Sin permisos para ver excepciones de conciliación" });
       }
 
@@ -1872,9 +1872,9 @@ export function registerConciliacionRoutes(app: Express): void {
       if (!user?.tenant_id || !hasPermissionForUser(user, MODULES.PAYMENTS, ACTIONS.READ)) {
         return res.status(403).json({ message: "Sin permisos para ver excepciones" });
       }
-      const ROLES_OK  = ['administrador_general','administrador_campus','super_admin','caja','auxiliar_caja','contador_general','asistente'];
+      // Q-17: decide el permiso (cuentas por cobrar), no una lista de roles: el asistente no lo tiene y el auxiliar contable sí.
       if (!campusId) return res.status(400).json({ message: "Campus requerido" });
-      if (!user?.is_super_admin && !ROLES_OK.includes(user?.role)) {
+      if (!user?.is_super_admin && !hasPermissionForUser(user, MODULES.RECEIVABLES, ACTIONS.READ)) {
         return res.status(403).json({ message: "Sin permisos para ver excepciones de conciliación" });
       }
 

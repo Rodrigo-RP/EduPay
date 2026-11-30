@@ -21,6 +21,9 @@ export function registerSystemRoutes(app: Express): void {
 
   app.get("/api/payment-rules", authenticateToken, async (req: any, res) => {
     try {
+      if (!hasPermissionForUser((req as any).user, MODULES.SETTINGS, ACTIONS.READ)) {
+        return res.status(403).json({ message: "Sin permisos para ver reglas de pago" });
+      }
       const campusId = req.user?.campus_id;
       if (!campusId) return res.status(400).json({ error: "Campus requerido" });
       const rules = await db.select().from(payment_rules).where(eq(payment_rules.campus_id, campusId));
@@ -33,6 +36,9 @@ export function registerSystemRoutes(app: Express): void {
 
   app.post("/api/payment-rules", authenticateToken, async (req: any, res) => {
     try {
+      if (!hasPermissionForUser((req as any).user, MODULES.SETTINGS, ACTIONS.CONFIGURE)) {
+        return res.status(403).json({ message: "Sin permisos para crear reglas de pago" });
+      }
       const campusId = req.user?.campus_id;
       const tenantId = req.user?.tenant_id;
       if (!campusId || !tenantId) return res.status(400).json({ error: "Campus y tenant requeridos" });
@@ -317,6 +323,9 @@ export function registerSystemRoutes(app: Express): void {
   // Dashboard específico para contador (solo lectura)
   app.get("/api/dashboard/contador", authenticateToken, async (req, res) => {
     try {
+      if (!hasPermissionForUser((req as any).user, MODULES.RECEIVABLES, ACTIONS.READ)) {
+        return res.status(403).json({ message: "Sin permisos para ver el dashboard contable" });
+      }
       const campusId = (req as any).user?.campus_id;
       if (!campusId) {
         return res.status(400).json({ message: "Campus ID requerido" });

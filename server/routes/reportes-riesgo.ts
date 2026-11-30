@@ -257,6 +257,10 @@ export function registerReportesRiesgoRoutes(app: Express): void {
       if (!hasPermissionForUser(user, MODULES.REPORTS, ACTIONS.EXPORT)) {
         return res.status(403).json({ message: "Sin permisos para exportar reportes" });
       }
+      // Q-58: exportar exige también el permiso de consulta de este reporte (antes exportaba lo que no podía ver).
+      if (!hasPermissionForUser(user, MODULES.RECEIVABLES, ACTIONS.READ)) {
+        return res.status(403).json({ message: "Sin permisos para exportar el reporte de riesgo" });
+      }
 
       const campusId = user.campus_id as number;
       const { formato = "excel", ciclo, nivel, grado, grupo, semaforo } = req.body as {

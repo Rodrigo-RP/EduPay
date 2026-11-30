@@ -8,7 +8,7 @@ import { pool, db } from "../db";
 import { enqueueAuditLog } from "../audit-retry";
 import { eq, and } from "drizzle-orm";
 import { storage } from "../storage";
-import { authenticateToken, requireAuth, checkCampusTenant, hasPermissionForUser, upload, uploadBinary, JWT_SECRET } from "./shared";
+import { checkCampusAccess, authenticateToken, requireAuth, checkCampusTenant, hasPermissionForUser, upload, uploadBinary, JWT_SECRET } from "./shared";
 import { getParser } from "../lib/bank-parsers/index";
 import { MODULES, ACTIONS } from "@shared/permissions";
 import { payments, charges, students, invoices, guardians } from "@shared/schema";
@@ -557,7 +557,7 @@ export function registerConciliacionRoutes(app: Express): void {
     }
     try {
       const campusId = parseInt(req.params.campusId) || req.user?.campus_id;
-      if (!await checkCampusTenant(campusId, req.user?.tenant_id, res)) return;
+      if (!await checkCampusAccess(campusId, req.user, res)) return;
       const [studentsRows, paymentsRows, chargesRows] = await Promise.all([
         pool.query(`SELECT COUNT(*) as total FROM students WHERE campus_id = $1 AND status = 'activo'`, [campusId]),
         pool.query(`SELECT COALESCE(SUM(p.monto_centavos),0) as total FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND ${schoolDateSQL("p.created_at")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId]),
@@ -601,7 +601,7 @@ export function registerConciliacionRoutes(app: Express): void {
     }
     try {
       const campusId = parseInt(req.params.campusId) || req.user?.campus_id;
-      if (!await checkCampusTenant(campusId, req.user?.tenant_id, res)) return;
+      if (!await checkCampusAccess(campusId, req.user, res)) return;
       const rows = await pool.query(`
         SELECT
           s.id AS student_id,
@@ -1364,7 +1364,7 @@ export function registerConciliacionRoutes(app: Express): void {
     }
     try {
       const campusId = parseInt(req.params.campusId) || req.user?.campus_id;
-      if (!await checkCampusTenant(campusId, req.user?.tenant_id, res)) return;
+      if (!await checkCampusAccess(campusId, req.user, res)) return;
       const rows = await pool.query(`SELECT * FROM bank_transactions WHERE campus_id = $1 ORDER BY fecha DESC, id DESC LIMIT 200`, [campusId]);
       res.json(rows.rows);
     } catch (error: any) {
@@ -1701,7 +1701,7 @@ export function registerConciliacionRoutes(app: Express): void {
       const user     = req.user;
       const campusId = parseInt(req.params.campusId) || user?.campus_id;
       const tenantId = user?.tenant_id;
-      if (!await checkCampusTenant(campusId, tenantId, res)) return;
+      if (!await checkCampusAccess(campusId, req.user, res)) return;
 
       const ROLES_CAJA = ['administrador_general','administrador_campus','super_admin','caja','auxiliar_caja'];
       if (!user?.is_super_admin && !ROLES_CAJA.includes(user?.role)) {

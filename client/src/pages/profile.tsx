@@ -621,7 +621,7 @@ export default function Profile() {
       <Tabs defaultValue="profile" className="space-y-4">
         <TabsList>
           <TabsTrigger value="profile">Información Personal</TabsTrigger>
-          <TabsTrigger value="password">Cambiar Contraseña</TabsTrigger>
+          {!isGuardian && <TabsTrigger value="password">Cambiar Contraseña</TabsTrigger>}
           {!isGuardian && ['administrador_general','administrador_campus','super_admin','contador_general','auxiliar_contable','asistente','admisiones'].includes(user?.role ?? '') && (
             <TabsTrigger value="seguridad" className="flex items-center gap-2">
               <Shield className="w-4 h-4" />
@@ -735,6 +735,7 @@ export default function Profile() {
           </Card>
         </TabsContent>
 
+        {!isGuardian && (
         <TabsContent value="password" className="space-y-4">
           <Card>
             <CardHeader>
@@ -876,6 +877,7 @@ export default function Profile() {
             </CardContent>
           </Card>
         </TabsContent>
+        )}
 
         {!isGuardian && ['administrador_general','administrador_campus','super_admin','contador_general','auxiliar_contable','asistente','admisiones'].includes(user?.role ?? '') && (
           <TabsContent value="seguridad" className="space-y-4">

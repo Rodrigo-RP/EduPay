@@ -307,22 +307,15 @@ test.describe("D-12 y D-13 perfil y contraseña del tutor", () => {
     await request.put("/api/guardian/profile", { headers: hg(tok), data: { tenant_id: 999, campus_id: 999, nombre_completo: "QA Nombre" }, failOnStatusCode: false });
     expect((await db.query("SELECT tenant_id FROM guardians WHERE id=$1", [t.gid])).rows[0].tenant_id, "tenant_id del cuerpo se ignora").toBe(antes);
   });
-  test("cambio de contraseña: actual incorrecta 401; nueva de 1 carácter debe rechazarse; las sesiones viejas caen", async ({ request }) => {
+  // Decisión de Karla (Q-52, 30-nov-2026): los tutores acceden por el Dashboard y ya no cambian su contraseña desde EduPay.
+  test("cambio de contraseña del tutor: retirado (410) y no cambia nada; sin sesión 401", async ({ request }) => {
     const t = await tutorNuevo(request, "clave");
     const viejo = await tokenTutor(request, t.email);
-    expect((await request.put("/api/guardian/profile/password", { headers: hg(viejo), data: { currentPassword: "incorrecta", newPassword: "NuevaClave#2026ok" }, failOnStatusCode: false })).status()).toBe(401);
-    expect((await request.put("/api/guardian/profile/password", { headers: hg(viejo), data: { currentPassword: PW }, failOnStatusCode: false })).status(), "falta la nueva").toBe(400);
-    const debil = await request.put("/api/guardian/profile/password", { headers: hg(viejo), data: { currentPassword: PW, newPassword: "1" }, failOnStatusCode: false });
-    nota(`nueva de 1 carácter: ${debil.status()}`);
-    expect.soft(debil.status(), "contraseña de 1 carácter").toBeGreaterThanOrEqual(400);
-    if (debil.status() < 400) await request.put("/api/guardian/profile/password", { headers: hg(await tokenTutor(request, t.email).catch(() => viejo)), data: { currentPassword: "1", newPassword: PW }, failOnStatusCode: false });
-    const t2 = await tutorNuevo(request, "clave2");
-    const v2 = await tokenTutor(request, t2.email);
-    expect((await request.put("/api/guardian/profile/password", { headers: hg(v2), data: { currentPassword: PW, newPassword: "NuevaClave#2026ok" } })).status()).toBe(200);
-    const caida = await request.get("/api/guardian/dashboard", { headers: hg(v2), failOnStatusCode: false });
-    expect(caida.status(), "la sesión anterior debe invalidarse").toBe(401);
-    expect((await loginTutor(request, t2.email, "NuevaClave#2026ok")).status).toBe(200);
-    expect((await loginTutor(request, t2.email, PW)).status).toBe(401);
+    for (const data of [{ currentPassword: "incorrecta", newPassword: "NuevaClave#2026ok" }, { currentPassword: PW, newPassword: "1" }, {}]) {
+      expect((await request.put("/api/guardian/profile/password", { headers: hg(viejo), data, failOnStatusCode: false })).status()).toBe(410);
+    }
+    expect((await request.put("/api/guardian/profile/password", { data: { currentPassword: PW, newPassword: "NuevaClave#2026ok" }, failOnStatusCode: false })).status()).toBe(401);
+    expect((await loginTutor(request, t.email, PW)).status, "la contraseña original sigue valiendo").toBe(200);
   });
 });
 

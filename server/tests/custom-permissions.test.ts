@@ -40,8 +40,9 @@ let tokenAsistente:  string;
 let tokenAdmisiones: string;
 
 // Permisos custom que usaremos como fixture
-const CUSTOM_SET_A = ["students.read", "invoices.create", "reports.view"];
-const CUSTOM_SET_B = ["payments.read"];  // set distinto para sobrescritura
+// Desde P6 (Q-04) un administrador de campus solo otorga permisos que él mismo tiene: los fixtures usan permisos de su rol.
+const CUSTOM_SET_A = ["students.read", "reports.export", "payments.read"];
+const CUSTOM_SET_B = ["charges.read"];  // set distinto para sobrescritura
 
 function makeToken(userId: number, email: string, role: string) {
   return jwt.sign(

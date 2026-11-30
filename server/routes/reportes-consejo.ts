@@ -362,6 +362,10 @@ export function registerReportesConsejoRoutes(app: Express) {
         message: "Sin permisos para exportar reportes del consejo",
       });
     }
+    // Q-58: exportar exige también el permiso de consulta de este reporte (antes exportaba lo que no podía ver).
+    if (!hasPermissionForUser(user, MODULES.FINANCIAL, ACTIONS.READ)) {
+      return res.status(403).json({ message: "Sin permisos para exportar el reporte del consejo" });
+    }
     const campusId = user?.campus_id as number;
     try {
       const { formato = "excel", ciclo, fecha_desde, fecha_hasta } = req.body as any;

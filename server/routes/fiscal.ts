@@ -3,7 +3,7 @@ import type { Express } from "express";
 import { pool, db } from "../db";
 import { eq, and } from "drizzle-orm";
 import { storage } from "../storage";
-import {
+import { checkCampusAccess,
   authenticateToken,
   esmRequire,
   checkCampusTenant,
@@ -72,7 +72,7 @@ export function registerFiscalRoutes(app: Express): void {
       }
        const campusId = parseInt(req.params.campusId) || req.user?.campus_id;
        const tenantId = req.user?.tenant_id;
-       if (!await checkCampusTenant(campusId, tenantId, res)) return;
+       if (!await checkCampusAccess(campusId, req.user, res)) return;
       const { mes } = req.query;
        let filtroMes = "";
        const params: any[] = [campusId, tenantId];

@@ -350,6 +350,10 @@ export function registerReportesAdmisionesRoutes(app: Express): void {
             .status(403)
             .json({ message: "Sin permisos para exportar reportes de admisiones" });
         }
+        // Q-58: exportar exige también el permiso de consulta de este reporte (antes exportaba lo que no podía ver).
+        if (!hasPermissionForUser(user, MODULES.ADMISSIONS, ACTIONS.READ)) {
+          return res.status(403).json({ message: "Sin permisos para exportar el reporte de admisiones" });
+        }
 
         const campusId: number | undefined = user?.campus_id;
         if (!campusId) {

@@ -5,7 +5,7 @@ import { pool, db } from "../db";
 import { enqueueAuditLog } from "../audit-retry";
 import { eq, and, gte, lt } from "drizzle-orm";
 import { storage } from "../storage";
-import { authenticateToken, requireAuth, checkCampusTenant, upload, hasPermissionForUser} from "./shared";
+import { checkCampusAccess, authenticateToken, requireAuth, checkCampusTenant, upload, hasPermissionForUser} from "./shared";
 import { MODULES, ACTIONS } from "@shared/permissions";
 import { students, guardians, student_guardian, charges, payments, concepts, scholarships, payment_due_dates, payment_surcharge_rules, invoices } from "@shared/schema";
 import { insertChargeSchema } from "@shared/schema";
@@ -38,7 +38,7 @@ export function registerChargesRoutes(app: Express): void {
       if (!hasPermissionForUser(req.user, MODULES.CONCEPTS, ACTIONS.READ)) {
         return res.status(403).json({ message: "Sin permisos para ver conceptos" });
       }
-      if (!await checkCampusTenant(campusId, req.user?.tenant_id, res)) return;
+      if (!await checkCampusAccess(campusId, req.user, res)) return;
       const concepts = await storage.getConceptsByCampus(campusId);
       
       res.json(concepts);

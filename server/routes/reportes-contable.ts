@@ -138,6 +138,10 @@ export function registerReportesContableRoutes(app: Express): void {
           .status(403)
           .json({ message: "Sin permisos para exportar reportes" });
       }
+      // Q-58: exportar exige también el permiso de consulta de este reporte (antes exportaba lo que no podía ver).
+      if (!hasPermissionForUser(user, MODULES.FISCAL, ACTIONS.READ)) {
+        return res.status(403).json({ message: "Sin permisos para exportar el reporte contable" });
+      }
 
       const campusId = user.campus_id as number;
       const { formato = "excel", ciclo, periodo } = req.body as {

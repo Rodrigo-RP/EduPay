@@ -292,6 +292,20 @@ export async function checkCampusTenant(
   return true;
 }
 
+/**
+ * Campus de la URL frente a la sesión (Q-08, Q-45): además de que el campus pertenezca a la escuela del usuario,
+ * solo la administración general y el superadmin operan otros campus de la escuela; el resto, únicamente el suyo.
+ */
+export async function checkCampusAccess(campusId: number, user: any, res: any): Promise<boolean> {
+  if (!await checkCampusTenant(campusId, user?.tenant_id, res)) return false;
+  const schoolWide = user?.is_super_admin === true || user?.role === "super_admin" || user?.role === "administrador_general";
+  if (!schoolWide && Number(user?.campus_id) !== Number(campusId)) {
+    res.status(403).json({ message: "Acceso denegado: el campus solicitado no es el de tu sesión" });
+    return false;
+  }
+  return true;
+}
+
 // ── hasPermissionForUser ─────────────────────────────────────────────────────
 // Decisión 2 ADR-003: extiende hasPermission con custom_permissions por usuario.
 //

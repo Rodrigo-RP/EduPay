@@ -222,6 +222,16 @@ Pendiente o no verificado de P6, primera parte:
 - No revisé a mano las pantallas con los roles que ahora reciben 403 (dashboard de caja, dashboard de admisiones para administración de campus).
 - `/api/crm/prospects` ya no sirve a administración de campus; si el dashboard de admisiones debe verlo, hay que dar `crm.read` a ese rol.
 
+**Segunda parte: implementada el 30-nov-2026, pendiente de tu commit.** Cubre Q-08, Q-45, Q-58 y Q-04 con tus decisiones: el administrador de campus solo opera su campus; exportar exige poder consultar; los permisos personalizados tienen techo; y las dos lecturas de caja del asistente y los prospectos del administrador de campus quedan como están.
+
+- **Q-08 y Q-45:** guarda nueva `checkCampusAccess` (`server/routes/shared.ts`) en 11 rutas con `:campusId`: `admin/dashboard`, `admin/students`, `admin/guardians`, `admin/concepts`, `dashboard/comandos`, `riesgo/semaforo`, `conciliacion/transacciones`, `conciliacion/auto-match`, `fiscal/pendientes-cfdi`, `planes-pago` y `calendario/eventos`. Quien no es administración general ni superadmin recibe 403 si el campus no es el de su sesión; el campus de otra escuela se rechaza para todos. `families` y `becas-auto` ya eran estrictos.
+- **Q-58:** las exportaciones de contable (`fiscal.read`), consejo (`financial.read`), riesgo (`receivables.read`) y admisiones (`admissions.read`) piden además ese permiso de lectura. Los otros cuatro reportes ya lo cumplían. Efecto: admisiones deja de exportar consejo, contable y riesgo; administración general y contador dejan de exportar el de admisiones.
+- **Q-04:** `customPermissionsDenial` (`server/lib/user-authorization.ts`): al crear o editar un usuario, solo se otorgan permisos con formato `modulo.accion` que el otorgante ya tiene (403 si no, 400 si el formato es inválido). El administrador de campus ya no da `system.configure` ni `security.configure`.
+
+Cambios de contrato: tres pruebas existentes usaban un contrato anterior y se ajustaron sin tocar sus aserciones: `custom-permissions.test.ts` (los permisos de ejemplo ahora son del rol del otorgante), `assistant-export.test.ts` EXP-19 (usa un administrador de campus, que sí consulta admisiones) y el mock de `barrido-simulados.test.ts` (agrega `checkCampusAccess`).
+
+Verificación: `server/tests/access-scope.test.ts` (7 pruebas con siete tipos de usuario); con el código anterior fallan 6 de 7 (la que pasa es la de la administración general, que ya cruzaba campus). Suite de seguridad: 1349 pasan. QA fase 4: **36 de 36**. QA fase 6: D-35 y D-18 ya pasan (quedan 6 fallas de cifras y `/cuentas`). QA fase 1: A-32 ya pasa. e2e completo: 116 pasan y 15 se omiten.
+
 Detalle original del paquete:
 
 | | |
@@ -252,7 +262,12 @@ Cambios de contrato que conviene saber:
 
 Verificación: `server/tests/credential-hygiene.test.ts` (5 pruebas); con el código anterior fallan las 5 y con el nuevo pasan. `server/tests` completo: 1538 pasan, salvo los 2 archivos sin `DATABASE_URL` en mi shell. Seguridad: 52 archivos y 1349 pruebas. `tsc` sin errores. e2e completo (antes del último ajuste de `getPaymentsByGuardian`): 116 pasan y 15 se omiten; repetido después, ver más abajo. Suites QA por separado con el servidor reiniciado: fase 1, 47 pasan y 9 fallan (A-08 es Q-01; A-32 es Q-04; A-50 es Q-05; H-A05 es Q-06); fase 5, 17 pasan y 6 fallan (liga mágica, Q-50 y Q-52). Ya pasan A-38 (Q-03), el tablero sin columnas de credenciales (Q-49) y la validación del correo del perfil (Q-51).
 
-Pendiente de P7, con decisión tuya:
+**Segunda parte: decisiones de Karla del 30-nov-2026, implementadas y pendientes de commit.**
+- **Q-52 (tutores sin contraseña propia):** `PUT /api/guardian/profile/password` responde 410 (`GUARDIAN_PASSWORD_RETIRED`) y la pestaña "Cambiar Contraseña" se oculta al tutor. Se eliminó el código anterior del cambio (está en el historial de git). Efecto: mientras `SSO_ONLY` siga apagado, un tutor con contraseña temporal no puede cambiarla desde EduPay. `password-changed-at.test.ts` (PCA-04) ahora reproduce el cambio de contraseña con un UPDATE directo para seguir probando la invalidación de sesiones, y `qa/fase5-portal` espera 410.
+- **Q-06 (superadmin sin escuela):** la cuenta sin escuela puede configurar su 2FA y editar su perfil (`userInSessionScope` reconoce la propia cuenta, decidido con la fila de la base), crear usuarios por `/api/super-admin/create-user` indicando `tenant_id` y `campus_id` (deben corresponder; 400 si faltan y 404 si no coinciden) y restablecer contraseñas de cualquier escuela. Esa ruta ahora acepta también `name` y `password_hash` (como las demás rutas de usuarios) y aplica la política de correo y contraseña. `qa/fase1-acceso` H-A05 se reescribió: sin 2FA verificado la API responde 403 `TWOFA_SETUP_REQUIRED` (diseño de A-11); la ruta con sesión verificada se prueba en `server/tests/access-scope.test.ts` (AS-04).
+- **Q-01 (cierre de sesión):** queda abierto por tu decisión.
+
+Pendiente de P7, con decisión tuya (resto):
 - **Q-52:** política de contraseña del tutor (hoy acepta 1 carácter). ¿12 caracteres o la actual con SSO?
 - **Q-01:** no existe cierre de sesión que revoque el token. Hay que decidir cómo: una columna nueva de "sesiones válidas desde", o reutilizar `password_changed_at` (que cierra también las demás sesiones del usuario).
 - **Q-06:** cómo se usa el superadmin sin escuela en producción (afecta el acceso de emergencia de `SSO_ONLY`).

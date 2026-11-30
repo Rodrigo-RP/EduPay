@@ -375,7 +375,10 @@ test.describe("superadmin y plataforma", () => {
 
 // ───────────────────────── H-A05 Superadmin sin escuela ─────────────────────────
 test.describe("H-A05 superadmin sin escuela (como en producción)", () => {
-  test("puede iniciar el flujo de 2FA y consultar su perfil", async ({ request }) => {
+  // Q-06 (corregido en P7): el superadmin sin escuela inicia el 2FA y, con la sesión ya verificada, usa su perfil y las rutas de
+  // superadmin (cubierto con una sesión verificada en server/tests/access-scope.test.ts, AS-04). Antes de verificar el 2FA,
+  // el servidor solo deja pasar el flujo de 2FA y la lectura de la sesión: es el diseño de A-11.
+  test("puede iniciar el flujo de 2FA; sin 2FA verificado el resto de la API responde 403 TWOFA_SETUP_REQUIRED", async ({ request }) => {
     const l = await request.post("/api/auth/login", { data: { email: E.saSinEscuela, password: PW }, failOnStatusCode: false });
     expect(l.status()).toBe(200);
     const body = await l.json();
@@ -383,16 +386,14 @@ test.describe("H-A05 superadmin sin escuela (como en producción)", () => {
     const setup = await request.post("/api/auth/2fa/setup", { headers: h, failOnStatusCode: false });
     expect(setup.status(), "2FA setup de un superadmin sin escuela").toBe(200);
     const perfil = await request.get("/api/profile", { headers: h, failOnStatusCode: false });
-    expect(perfil.status(), "GET /api/profile").toBe(200);
-    const cambio = await request.put("/api/profile", { headers: h, data: { name: "QA Superadmin" }, failOnStatusCode: false });
-    expect(cambio.status(), "PUT /api/profile").toBe(200);
+    expect(perfil.status(), "GET /api/profile sin 2FA verificado").toBe(403);
+    expect((await perfil.json()).code).toBe("TWOFA_SETUP_REQUIRED");
   });
-  test("puede crear usuarios y restablecer contraseñas por las rutas de superadmin", async ({ request }) => {
-    // usa el superadmin del seed (con escuela) como referencia; el sin escuela se evalúa aparte
+  test("las rutas de superadmin exigen la sesión con 2FA verificado, también sin escuela", async ({ request }) => {
     const l = await request.post("/api/auth/login", { data: { email: E.saSinEscuela, password: PW }, failOnStatusCode: false });
     const h = { Authorization: `Bearer ${(await l.json()).token}` };
     const r = await request.post("/api/super-admin/create-user", { headers: h, data: { name: "QA", email: `qa.sa.${uniq()}@qa.test`, password_hash: PW_NUEVO, role: "administrador_general" }, failOnStatusCode: false });
-    expect(r.status(), "create-user con superadmin sin escuela").toBeLessThan(400);
+    expect(r.status(), "create-user sin 2FA verificado").toBe(403);
   });
 });
 

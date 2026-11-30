@@ -27,6 +27,7 @@ vi.mock("../routes/shared", async importOriginal => {
     requireSuperAdmin: [auth, (req: any, res: any, next: any) =>
       req.user.role === "super_admin" ? next() : res.status(403).json({ message: "Acceso denegado" })],
     checkCampusTenant: vi.fn().mockResolvedValue(true),
+    checkCampusAccess: vi.fn().mockResolvedValue(true),  // P6 (Q-08): las rutas con :campusId usan esta guarda
   };
 });
 

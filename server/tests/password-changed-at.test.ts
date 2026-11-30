@@ -253,17 +253,18 @@ describe("Invalidación de sesión tras cambio de contraseña (#138)", () => {
   });
 
   // ── PCA-04: auto-cambio de contraseña de guardian ─────────────────────────
-  it("PCA-04 — PUT /api/guardian/profile/password: stale guardian token rechazado", async () => {
+  it("PCA-04 — cambio de contraseña de un tutor (ya no por la API): stale guardian token rechazado", async () => {
     const stale = staleGuardianToken(guardianId);
 
-    // Cambiar contraseña del guardian
+    // Q-52: el tutor ya no cambia su contraseña desde EduPay (410). El cambio lo hace un proceso interno,
+    // que marca password_changed_at; aquí se reproduce directamente para seguir probando la invalidación de sesiones.
     const chRes = await fetch(`${BASE}/api/guardian/profile/password`, {
       method:  "PUT",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${stale}` },
       body: JSON.stringify({ currentPassword: PASS_OLD, newPassword: PASS_NEW }),
     });
-    // El stale token se usa para autenticarse en el momento del cambio (aún no invalidado)
-    expect(chRes.status, "Cambio de contraseña de guardian OK").toBe(200);
+    expect(chRes.status, "El cambio de contraseña del tutor está retirado").toBe(410);
+    await pool.query(`UPDATE guardians SET password_hash = $2, password_changed_at = NOW() WHERE id = $1`, [guardianId, await bcrypt.hash(PASS_NEW, 4)]);
 
     // Stale token bloqueado
     const probe = await probeGuardianProtected(stale);

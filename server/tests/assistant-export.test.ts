@@ -24,6 +24,7 @@ import { JWT_SECRET } from "../routes/shared";
 // No se incluye `id` en el JWT para evitar el rollback silencioso del audit_log
 // cuando el user_id ficticio viola la FK en la tabla users (ver memory: audit-log-fk-rollback).
 let contadorToken: string;
+let campusAdminToken: string;  // administrador de campus: puede exportar y consultar el reporte de admisiones (Q-58)
 
 beforeAll(async () => {
   // Obtener directamente un campus existente — evita el error cuando el primer
@@ -36,6 +37,10 @@ beforeAll(async () => {
 
   contadorToken = jwt.sign(
     { role: "contador_general", tenant_id: tenantId, campus_id: campusId },
+    JWT_SECRET
+  );
+  campusAdminToken = jwt.sign(
+    { role: "administrador_campus", tenant_id: tenantId, campus_id: campusId },
     JWT_SECRET
   );
 });
@@ -187,7 +192,8 @@ describe("magic bytes XLSX — 8 endpoints de exportación", () => {
   });
 
   it("EXP-19: RPT-04 /api/reportes/admisiones/exportar → XLSX", async () => {
-    const res = await fetchExport("/api/reportes/admisiones/exportar", { formato: "excel" }, contadorToken);
+    // Q-58: exportar exige también poder consultar el reporte; el contador no consulta admisiones, el administrador de campus sí.
+    const res = await fetchExport("/api/reportes/admisiones/exportar", { formato: "excel" }, campusAdminToken);
     expect(res.status).toBe(200);
     const buf = Buffer.from(await res.arrayBuffer());
     expect(buf.subarray(0, 2).toString("ascii")).toBe(XLSX_MAGIC);

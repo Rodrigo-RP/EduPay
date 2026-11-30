@@ -7,7 +7,7 @@ import { guardianResponsibilityHandler } from "../lib/guardian-responsibility";
 import { enqueueAuditLog } from "../audit-retry";
 import { eq, and, gte, lt } from "drizzle-orm";
 import { storage } from "../storage";
-import { authenticateToken, requireAuth, requireSuperAdmin, checkCampusTenant, serializeUser, upload, esmRequire, authenticateGuardian, hasPermissionForUser, JWT_SECRET} from "./shared";
+import { checkCampusAccess, authenticateToken, requireAuth, requireSuperAdmin, checkCampusTenant, serializeUser, upload, esmRequire, authenticateGuardian, hasPermissionForUser, JWT_SECRET} from "./shared";
 import { MODULES, ACTIONS } from "@shared/permissions";
 import { students, guardians, student_guardian, charges, payments, concepts, scholarships, invoices, institutional_info, institutional_credentials, payment_due_dates, payment_surcharge_rules } from "@shared/schema";
 import { insertInstitutionalInfoSchema } from "@shared/schema";
@@ -214,7 +214,7 @@ export function registerAdminRoutes(app: Express): void {
         return res.status(403).json({ message: "Sin permisos para ver el dashboard" });
       }
       const campusId = parseInt(req.params.campusId);
-      if (!await checkCampusTenant(campusId, req.user?.tenant_id, res)) return;
+      if (!await checkCampusAccess(campusId, req.user, res)) return;
 
       // Parámetros del header global: ciclo, nivel, periodo
       const now = new Date(schoolDate() + "T12:00:00Z");
@@ -423,7 +423,7 @@ export function registerAdminRoutes(app: Express): void {
   app.get("/api/admin/students/:campusId", authenticateToken, async (req: any, res) => {
     try {
       const campusId = parseInt(req.params.campusId);
-      if (!await checkCampusTenant(campusId, req.user?.tenant_id, res)) return;
+      if (!await checkCampusAccess(campusId, req.user, res)) return;
       if (!hasPermissionForUser(req.user, MODULES.STUDENTS, ACTIONS.READ)) {
         return res.status(403).json({ message: "Sin permisos para ver alumnos" });
       }
@@ -441,7 +441,7 @@ export function registerAdminRoutes(app: Express): void {
         return res.status(403).json({ message: "Sin permisos para ver tutores" });
       }
       const campusId = parseInt(req.params.campusId);
-      if (!await checkCampusTenant(campusId, req.user?.tenant_id, res)) return;
+      if (!await checkCampusAccess(campusId, req.user, res)) return;
       const guardians = await storage.getGuardiansByCampus(campusId);
       res.json(guardians);
     } catch (error: any) {

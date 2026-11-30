@@ -205,34 +205,13 @@ export function registerUserRoutes(app: Express): void {
     }
   });
 
-  // Update guardian password
-  app.put("/api/guardian/profile/password", authenticateGuardian, async (req: any, res) => {
-    try {
-      const guardianId = req.guardian?.id;
-      const tenantId = req.guardian?.tenant_id;
-      const { currentPassword, newPassword } = req.body;
-      
-      if (!currentPassword || !newPassword) {
-        return res.status(400).json({ message: "Current password and new password are required" });
-      }
-      
-      // Verificar ownership y luego contraseña actual
-      const guardian = await storage.getGuardianScoped(guardianId, tenantId);
-      if (!guardian) {
-        return res.status(403).json({ message: "Acceso denegado" });
-      }
-      const fullGuardian = await storage.getGuardian(guardianId);
-      if (!fullGuardian?.password_hash || !await bcrypt.compare(currentPassword, fullGuardian.password_hash)) {
-        return res.status(401).json({ message: "Current password is incorrect" });
-      }
-      
-      const hashedPassword = await bcrypt.hash(newPassword, 10);
-      await storage.updateGuardianProfile(guardianId, { password_hash: hashedPassword } as any);
-      
-      res.json({ message: "Password updated successfully" });
-    } catch (error: any) {
-      res.status(500).json({ message: "Error updating password" });
-    }
+  // Q-52 (decisión de Karla, 30-nov-2026): los tutores acceden por el Dashboard (SSO) y ya no administran una
+  // contraseña propia en EduPay. Se retira el cambio de contraseña en lugar de ponerle una política: 410 Gone.
+  app.put("/api/guardian/profile/password", authenticateGuardian, async (_req: any, res) => {
+    return res.status(410).json({
+      code: "GUARDIAN_PASSWORD_RETIRED",
+      message: "Las familias acceden por el Dashboard; la contraseña propia ya no se cambia desde EduPay.",
+    });
   });
 
   // Get users for current campus (for campus admin management)

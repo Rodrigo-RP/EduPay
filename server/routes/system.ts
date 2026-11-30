@@ -1,5 +1,6 @@
 import type { Express } from "express";
-import { authorizeUserCreation, authorizeUserMutation, userInSessionScope, userUpdateData } from "../lib/user-authorization";
+import { authorizeUserCreation, authorizeUserMutation, isPlatformSuperAdmin, userInSessionScope, userUpdateData } from "../lib/user-authorization";
+import { isValidEmail, isValidStaffPassword, STAFF_PASSWORD_MESSAGE } from "../lib/password-policy";
 import { pool, db } from "../db";
 import { eq, and } from "drizzle-orm";
 import { storage } from "../storage";
@@ -421,14 +422,34 @@ export function registerSystemRoutes(app: Express): void {
   // Create new user for specific school
   app.post("/api/super-admin/create-user", requireSuperAdmin, async (req, res) => {
     try {
-      const { email, nombre_completo, password, role, campus_id, tenant_id } = req.body;
+      const body = req.body ?? {};
+      const email = body.email;
+      const nombre_completo = body.nombre_completo ?? body.name;
+      const password = body.password ?? body.password_hash;
+      const role = body.role;
       const actor = (req as any).user;
-      const denied = authorizeUserCreation(actor, req.body);
+      // Q-06: un superadmin sin escuela indica en el cuerpo la escuela y el campus donde crea al usuario (y deben corresponder);
+      // uno con escuela crea siempre en la suya.
+      let tenantId = actor.tenant_id;
+      let campusId = actor.campus_id;
+      if (isPlatformSuperAdmin(actor)) {
+        tenantId = Number(body.tenant_id);
+        campusId = Number(body.campus_id);
+        if (!Number.isSafeInteger(tenantId) || tenantId <= 0 || !Number.isSafeInteger(campusId) || campusId <= 0) {
+          return res.status(400).json({ message: "tenant_id y campus_id son requeridos para crear un usuario" });
+        }
+        if (!await storage.getCampusScoped(campusId, tenantId)) {
+          return res.status(404).json({ message: "El campus no pertenece a esa escuela" });
+        }
+      }
+      const denied = authorizeUserCreation({ ...actor, tenant_id: tenantId, campus_id: campusId }, body);
       if (denied) return res.status(denied.status).json({ message: denied.message });
       
       if (!email || !nombre_completo || !password || !role) {
         return res.status(400).json({ message: "Todos los campos son requeridos" });
       }
+      if (!isValidEmail(email)) return res.status(400).json({ message: "El correo no tiene un formato válido" });
+      if (!isValidStaffPassword(password)) return res.status(400).json({ message: STAFF_PASSWORD_MESSAGE });
 
       // Hash password
       const password_hash = await bcrypt.hash(password, 10);
@@ -438,8 +459,8 @@ export function registerSystemRoutes(app: Express): void {
         name: nombre_completo,
         password_hash,
         role,
-        campus_id: actor.campus_id,
-        tenant_id: actor.tenant_id,
+        campus_id: campusId,
+        tenant_id: tenantId,
         is_active: true,
         is_super_admin: false
       });

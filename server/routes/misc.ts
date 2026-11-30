@@ -7,7 +7,7 @@ import { centavos, FinancialInputError, installments, isoFinancialDate, monthlyD
 import { pool, db } from "../db";
 import { eq, and } from "drizzle-orm";
 import { storage } from "../storage";
-import { authenticateToken, requireAuth, checkCampusTenant, hasPermissionForUser, JWT_SECRET} from "./shared";
+import { checkCampusAccess, authenticateToken, requireAuth, checkCampusTenant, hasPermissionForUser, JWT_SECRET} from "./shared";
 import { MODULES, ACTIONS } from "@shared/permissions";
 import { students, guardians, charges, payments, concepts, invoices, families, family_students, payment_applications, payment_events, audit_log } from "@shared/schema";
 import { enqueueAuditLog } from "../audit-retry";
@@ -130,7 +130,7 @@ export function registerMiscRoutes(app: Express): void {
     }
     try {
       const campusId = parseInt(req.params.campusId) || req.user?.campus_id;
-      if (!await checkCampusTenant(campusId, req.user?.tenant_id, res)) return;
+      if (!await checkCampusAccess(campusId, req.user, res)) return;
       const planesRows = await pool.query(`
         SELECT pp.*, CONCAT(s.nombres, ' ', s.apellido_paterno) AS student_nombre
         FROM payment_plans pp
@@ -814,7 +814,7 @@ export function registerMiscRoutes(app: Express): void {
     }
     try {
       const campusId = parseInt(req.params.campusId) || req.user?.campus_id;
-      if (!await checkCampusTenant(campusId, req.user?.tenant_id, res)) return;
+      if (!await checkCampusAccess(campusId, req.user, res)) return;
       const rows = await pool.query(`SELECT * FROM financial_events WHERE campus_id = $1 ORDER BY fecha, id`, [campusId]);
       res.json(rows.rows);
     } catch (error: any) {

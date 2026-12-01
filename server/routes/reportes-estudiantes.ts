@@ -68,7 +68,7 @@ function buildStudentQuery(
   }
   if (params.nivel) {
     values.push(params.nivel);
-    whereClauses.push(`s.nivel_escolar = $${i++}`);
+    whereClauses.push(`UPPER(s.nivel_escolar) = UPPER($${i++})`);
   }
   if (params.grado) {
     values.push(params.grado);

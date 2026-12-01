@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { sameOption } from "@shared/option-match";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1048,7 +1049,7 @@ export default function Familias() {
 
     // Sección: al menos un alumno vinculado coincide
     const matchSeccion = selectedSeccion === "all" ||
-      familia.estudiantes_vinculados.some((s: any) => s.nivel_escolar === selectedSeccion);
+      familia.estudiantes_vinculados.some((s: any) => sameOption(s.nivel_escolar, selectedSeccion));
 
     // Grado
     const matchGrado = selectedGrado === "all" ||

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useLocation } from "wouter";
 import { getCurrentCiclo, generateCiclosList } from "@/hooks/use-academic-filter";
+import { dedupeOptions, sameOption } from "@shared/option-match";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -1102,11 +1103,13 @@ export default function Estudiantes() {
   const ciclosEscolaresBD = Array.from(new Set(estudiantes.map((e: any) => e.ciclo_escolar || '2024-2025').filter(Boolean))) as string[];
   
   // Combinar opciones predefinidas con las de la base de datos (sin duplicados)
-  const grados = Array.from(new Set([...gradosEducativos, ...gradosBD]));
-  const grupos = Array.from(new Set([...gruposEducativos, ...gruposBD])); 
-  const secciones = Array.from(new Set([...seccionesEducativas, ...seccionesBD]));
-  const ciclosEscolares = Array.from(new Set([...ciclosEducativos, ...ciclosEscolaresBD]));
-  const statusOptions = Array.from(new Set(estudiantes.map((e: any) => e.status).filter(Boolean))) as string[];
+  // Las opciones se deduplican sin distinguir mayúsculas ni acentos: los alumnos del Dashboard traen "primaria" y la lista predefinida
+  // dice "Primaria"; antes aparecían las dos y la predefinida no encontraba a nadie.
+  const grados = dedupeOptions([...gradosEducativos, ...gradosBD]);
+  const grupos = dedupeOptions([...gruposEducativos, ...gruposBD]);
+  const secciones = dedupeOptions([...seccionesEducativas, ...seccionesBD]);
+  const ciclosEscolares = dedupeOptions([...ciclosEducativos, ...ciclosEscolaresBD]);
+  const statusOptions = dedupeOptions(estudiantes.map((e: any) => e.status).filter(Boolean) as string[]);
   const codigosPostales = Array.from(new Set(
     estudiantes.map((e: any) => 
       e.codigo_postal || 
@@ -1143,11 +1146,11 @@ export default function Estudiantes() {
       estudiante.nombres?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       estudiante.apellido_paterno?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       estudiante.apellido_materno?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchGrado = selectedGrado === "all" || estudiante.grado === selectedGrado;
-    const matchGrupo = selectedGrupo === "all" || estudiante.grupo === selectedGrupo;
-    const matchSeccion = selectedSeccion === "all" || estudiante.nivel_escolar === selectedSeccion;
-    const matchCiclo = selectedCicloEscolar === "all" || !estudiante.ciclo_escolar || estudiante.ciclo_escolar === selectedCicloEscolar;
-    const matchStatus = selectedStatus === "all" || estudiante.status === selectedStatus;
+    const matchGrado = selectedGrado === "all" || sameOption(estudiante.grado, selectedGrado);
+    const matchGrupo = selectedGrupo === "all" || sameOption(estudiante.grupo, selectedGrupo);
+    const matchSeccion = selectedSeccion === "all" || sameOption(estudiante.nivel_escolar, selectedSeccion);
+    const matchCiclo = selectedCicloEscolar === "all" || !estudiante.ciclo_escolar || sameOption(estudiante.ciclo_escolar, selectedCicloEscolar);
+    const matchStatus = selectedStatus === "all" || sameOption(estudiante.status, selectedStatus);
     const matchCodigoPostal = selectedCodigoPostal === "all" || 
       estudiante.codigo_postal === selectedCodigoPostal ||
       estudiante.cp === selectedCodigoPostal ||
@@ -1457,7 +1460,7 @@ export default function Estudiantes() {
                     <SelectItem value="inactivo">Inactivo</SelectItem>
                     <SelectItem value="suspendido">Suspendido</SelectItem>
                     <SelectItem value="egresado">Egresado</SelectItem>
-                    {statusOptions.filter(s => !['activo','inactivo','suspendido','egresado'].includes(s)).map((s) => (
+                    {statusOptions.filter(s => !['activo','inactivo','suspendido','egresado'].some(known => sameOption(known, s))).map((s) => (
                       <SelectItem key={s} value={s}>{s}</SelectItem>
                     ))}
                   </SelectContent>

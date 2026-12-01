@@ -80,7 +80,7 @@ function buildCobranzaQuery(
     values.push(params.ciclo);
   }
   if (params.nivel) {
-    where.push(`s.nivel_escolar = $${i++}`);
+    where.push(`UPPER(s.nivel_escolar) = UPPER($${i++})`);
     values.push(params.nivel);
   }
   if (params.grado) {

@@ -70,7 +70,7 @@ function buildStudentFilters(
     );
     values.push(p.ciclo); i++;
   }
-  if (p.nivel)        { clauses.push(`s.nivel_escolar = $${i}`);        values.push(p.nivel);        i++; }
+  if (p.nivel)        { clauses.push(`UPPER(s.nivel_escolar) = UPPER($${i})`);        values.push(p.nivel);        i++; }
   if (p.estado)       { clauses.push(`s.status = $${i}`);               values.push(p.estado);       i++; }
   if (p.fecha_desde)  { clauses.push(`${schoolDateSQL("s.created_at")} >= $${i}`);    values.push(p.fecha_desde);  i++; }
   if (p.fecha_hasta)  { clauses.push(`${schoolDateSQL("s.created_at")} <= $${i}`);    values.push(p.fecha_hasta);  i++; }
@@ -105,7 +105,7 @@ function buildAlumnosQuery(
         AND ch2.ciclo_escolar = $${cicloidx}
     )`);
   }
-  if (p.nivel)       { where.push(`s.nivel_escolar = $${i}`);     values.push(p.nivel);       i++; }
+  if (p.nivel)       { where.push(`UPPER(s.nivel_escolar) = UPPER($${i})`);     values.push(p.nivel);       i++; }
   if (p.estado)      { where.push(`s.status = $${i}`);            values.push(p.estado);      i++; }
   if (p.fecha_desde) { where.push(`${schoolDateSQL("s.created_at")} >= $${i}`); values.push(p.fecha_desde); i++; }
   if (p.fecha_hasta) { where.push(`${schoolDateSQL("s.created_at")} <= $${i}`); values.push(p.fecha_hasta); i++; }
@@ -257,7 +257,7 @@ export function registerReportesAdmisionesRoutes(app: Express): void {
                  const extra: string[] = [];
                  const xv:    (string | number)[] = [];
                  let xi = base;
-                 if (nivel)       { extra.push(`s.nivel_escolar = $${xi}`);     xv.push(nivel);       xi++; }
+                 if (nivel)       { extra.push(`UPPER(s.nivel_escolar) = UPPER($${xi})`);     xv.push(nivel);       xi++; }
                  if (estado)      { extra.push(`s.status = $${xi}`);            xv.push(estado);      xi++; }
                  if (fecha_desde) { extra.push(`${schoolDateSQL("s.created_at")} >= $${xi}`); xv.push(fecha_desde); xi++; }
                  if (fecha_hasta) { extra.push(`${schoolDateSQL("s.created_at")} <= $${xi}`); xv.push(fecha_hasta); xi++; }

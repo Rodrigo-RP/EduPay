@@ -112,7 +112,7 @@ async function fetchAntiguedadData(
     values.push(filters.ciclo);
   }
   if (filters.nivel) {
-    extra.push(`s.nivel_escolar = $${i++}`);
+    extra.push(`UPPER(s.nivel_escolar) = UPPER($${i++})`);
     values.push(filters.nivel);
   }
   if (filters.concepto) {

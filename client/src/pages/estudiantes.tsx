@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useLocation } from "wouter";
 import { getCurrentCiclo, generateCiclosList } from "@/hooks/use-academic-filter";
-import { dedupeOptions, sameOption } from "@shared/option-match";
+import { dedupeOptions, matchOption, NIVEL_ALIASES, sameOption } from "@shared/option-match";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -1934,7 +1934,7 @@ export default function Estudiantes() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-1">
                 <Label>Nivel</Label>
-                <Select value={formData.estudiante_nivel_escolar} onValueChange={v => handleInputChange('estudiante_nivel_escolar', v)}>
+                <Select value={matchOption(['Kinder','Primaria','Secundaria','Preparatoria'], formData.estudiante_nivel_escolar, NIVEL_ALIASES)} onValueChange={v => handleInputChange('estudiante_nivel_escolar', v)}>
                   <SelectTrigger><SelectValue placeholder="Nivel" /></SelectTrigger>
                   <SelectContent>
                     {['Kinder','Primaria','Secundaria','Preparatoria'].map(n => (
@@ -1953,7 +1953,7 @@ export default function Estudiantes() {
               </div>
               <div className="space-y-1">
                 <Label>Turno</Label>
-                <Select value={formData.estudiante_turno} onValueChange={v => handleInputChange('estudiante_turno', v)}>
+                <Select value={matchOption(['Matutino','Vespertino','Mixto'], formData.estudiante_turno)} onValueChange={v => handleInputChange('estudiante_turno', v)}>
                   <SelectTrigger><SelectValue placeholder="Turno" /></SelectTrigger>
                   <SelectContent>
                     {['Matutino','Vespertino','Mixto'].map(t => (
@@ -2385,7 +2385,7 @@ export default function Estudiantes() {
                   </div>
                   <div>
                     <Label htmlFor="estudiante_nivel_escolar">Nivel escolar *</Label>
-                    <Select value={formData.estudiante_nivel_escolar} onValueChange={(value) => handleInputChange('estudiante_nivel_escolar', value)}>
+                    <Select value={matchOption(['Kinder','Primaria','Secundaria','Preparatoria'], formData.estudiante_nivel_escolar, NIVEL_ALIASES)} onValueChange={(value) => handleInputChange('estudiante_nivel_escolar', value)}>
                       <SelectTrigger>
                         <SelectValue placeholder="Seleccionar nivel" />
                       </SelectTrigger>
@@ -2411,7 +2411,7 @@ export default function Estudiantes() {
                   </div>
                   <div>
                     <Label htmlFor="estudiante_turno">Turno</Label>
-                    <Select value={formData.estudiante_turno} onValueChange={(value) => handleInputChange('estudiante_turno', value)}>
+                    <Select value={matchOption(['Matutino','Vespertino','Tiempo Completo'], formData.estudiante_turno)} onValueChange={(value) => handleInputChange('estudiante_turno', value)}>
                       <SelectTrigger>
                         <SelectValue placeholder="Seleccionar turno" />
                       </SelectTrigger>

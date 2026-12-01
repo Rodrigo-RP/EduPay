@@ -72,6 +72,8 @@ const payloadSchema = z.object({
   alumnos: z.array(z.object({
     uid: z.string().min(1), estado: z.enum(["activo", "baja"]), idEscuela: nullableText, nivel: nullableText, grado: nullableText,
     grupo: nullableText, turno: nullableText, nombre: nullableText, primerApellido: nullableText, segundoApellido: nullableText,
+    // Datos personales opcionales del alumno (docs/PUENTE-DATOS-ALUMNO.md): se validan al planear y solo llenan campos vacíos.
+    curp: nullableText.optional(), fechaNacimiento: nullableText.optional(), correoInstitucional: nullableText.optional(),
   }).passthrough()),
   tutores: z.array(z.object({
     uid: z.string().min(1), estado: z.enum(["activo", "baja"]), rol: nullableText, idEscuela: nullableText, nombre: nullableText,

@@ -12,6 +12,8 @@
  *  - El saldo de Firebase no existe en la proyección y no se copia.
  */
 import { PARENT_ROLE } from "./firebase-parent-match";
+import { CURP_RE } from "./validators";
+import { isValidEmail } from "./password-policy";
 import { isStaffExcludedFromCandidates } from "./staff-exclusions";
 
 export interface BridgeStudent {
@@ -25,6 +27,10 @@ export interface BridgeStudent {
   nombre: string | null;
   primerApellido: string | null;
   segundoApellido: string | null;
+  /** Datos personales opcionales: solo llenan campos vacíos de EduPay, nunca los pisan. */
+  curp?: string | null;
+  fechaNacimiento?: string | null;
+  correoInstitucional?: string | null;
 }
 
 export interface BridgeTutor {
@@ -82,6 +88,10 @@ export interface LocalStudent {
   turno: string | null;
   status: string | null;
   familyId: number | null;
+  curp?: string | null;
+  /** AAAA-MM-DD */
+  fechaNacimiento?: string | null;
+  correoInstitucional?: string | null;
 }
 
 export interface LocalState {
@@ -191,6 +201,9 @@ export interface StudentCreate {
   turno: string | null;
   campus_id: number;
   status: "activo" | "baja";
+  curp?: string | null;
+  fecha_nacimiento?: string | null;
+  correo_institucional?: string | null;
   /** Familia existente a la que se une, o clave de una familia nueva del mismo plan. */
   family: { existingId: number } | { newKey: string };
 }
@@ -198,7 +211,8 @@ export interface StudentCreate {
 export interface StudentUpdate {
   studentId: number;
   uid: string;
-  fields: Partial<{ nivel_escolar: string; grado: string | null; grupo: string | null; turno: string | null; campus_id: number; status: string }>;
+  fields: Partial<{ nivel_escolar: string; grado: string | null; grupo: string | null; turno: string | null; campus_id: number; status: string;
+    curp: string; fecha_nacimiento: string; correo_institucional: string }>;
 }
 
 export interface GuardianCreate {
@@ -226,6 +240,8 @@ export interface SyncReport {
   studentsToCreate: number;
   studentsToUpdate: number;
   studentsBaja: number;
+  /** Alumnos existentes a los que se les llenarán CURP, fecha de nacimiento o correo institucional que hoy están vacíos en EduPay. */
+  studentsPersonalDataToFill: number;
   guardiansToCreate: number;
   linksToCreate: number;
   familiesToCreate: number;
@@ -265,6 +281,12 @@ export type WarningKey =
   | "correoDeTutorCambio"
   | "alumnosNuevosEnBaja"
   | "telefonoOmitidoPorLargo"
+  /** El Dashboard envía un dato personal del alumno con formato inválido: se ignora y se cuenta. */
+  | "curpInvalidaEnPuente"
+  | "fechaNacimientoInvalidaEnPuente"
+  | "correoInstitucionalInvalidoEnPuente"
+  /** El alumno ya tiene ese dato en EduPay y es distinto al del Dashboard: no se pisa; alguien decide. */
+  | "datoPersonalDistinto"
   /** Un superadministrador de la plataforma figura de baja en el Dashboard: nunca se desactiva solo; lo decide una persona. */
   | "superadminEnBajaEnDashboard";
 
@@ -305,7 +327,31 @@ const emptySkips = (): Record<SkipReason, number> => ({
 const emptyWarnings = (): Record<WarningKey, number> => ({
   vinculosLocalesAusentesEnPuente: 0, alumnosLocalesAusentesEnPuente: 0, correoDeTutorCambio: 0, alumnosNuevosEnBaja: 0,
   telefonoOmitidoPorLargo: 0, personalLocalAusenteEnPuente: 0, superadminEnBajaEnDashboard: 0,
+  curpInvalidaEnPuente: 0, fechaNacimientoInvalidaEnPuente: 0, correoInstitucionalInvalidoEnPuente: 0, datoPersonalDistinto: 0,
 });
+
+/** CURP con formato oficial, en mayúsculas; null si viene vacía o inválida (`invalid` distingue ambas). */
+function readCurp(raw: string | null | undefined): { value: string | null; invalid: boolean } {
+  const v = clean(raw).toUpperCase().replace(/\s+/g, "");
+  if (!v) return { value: null, invalid: false };
+  return CURP_RE.test(v) ? { value: v, invalid: false } : { value: null, invalid: true };
+}
+
+/** Fecha AAAA-MM-DD real (acepta una fecha con hora ISO y la recorta); null si viene vacía o inválida. */
+function readBirthDate(raw: string | null | undefined): { value: string | null; invalid: boolean } {
+  const v = clean(raw).slice(0, 10);
+  if (!clean(raw)) return { value: null, invalid: false };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return { value: null, invalid: true };
+  const d = new Date(`${v}T00:00:00Z`);
+  const ok = !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v && d.getUTCFullYear() >= 1990 && d.getTime() <= Date.now();
+  return ok ? { value: v, invalid: false } : { value: null, invalid: true };
+}
+
+function readEmail(raw: string | null | undefined): { value: string | null; invalid: boolean } {
+  const v = clean(raw).toLowerCase();
+  if (!v) return { value: null, invalid: false };
+  return isValidEmail(v) ? { value: v, invalid: false } : { value: null, invalid: true };
+}
 
 /**
  * Clave de centro de trabajo (CCT) normalizada: sin prefijo "CCT", espacios ni signos, en mayúsculas y con la O
@@ -320,6 +366,15 @@ export function normalizeCct(raw: string | null | undefined): string | null {
   return /^\d{2}[A-Z]{3}\d{4}[A-Z]$/.test(out) ? out : null;
 }
 
+/** Datos personales del alumno que sí llegaron y pasan la validación; los inválidos se ignoran y se cuentan. */
+function readPersonalData(s: BridgeStudent, warnings: Record<WarningKey, number>): { curp?: string; fecha_nacimiento?: string; correo_institucional?: string } {
+  const out: { curp?: string; fecha_nacimiento?: string; correo_institucional?: string } = {};
+  const curp = readCurp(s.curp); if (curp.invalid) warnings.curpInvalidaEnPuente++; else if (curp.value) out.curp = curp.value;
+  const fecha = readBirthDate(s.fechaNacimiento); if (fecha.invalid) warnings.fechaNacimientoInvalidaEnPuente++; else if (fecha.value) out.fecha_nacimiento = fecha.value;
+  const correo = readEmail(s.correoInstitucional); if (correo.invalid) warnings.correoInstitucionalInvalidoEnPuente++; else if (correo.value) out.correo_institucional = correo.value;
+  return out;
+}
+
 const sameRegistro = (a: Array<{ clave: string; nivel: string | null }>, b: Array<{ clave: string; nivel: string | null }>) =>
   JSON.stringify(a) === JSON.stringify(b);
 
@@ -330,7 +385,7 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
     tenantId: local.tenantId, studentCreates: [], studentUpdates: [], guardianCreates: [], families: [], links: [], staffUpserts: [],
     userDeactivations: [],
     report: {
-      generadoEn: payload.generadoEn, studentsToCreate: 0, studentsToUpdate: 0, studentsBaja: 0, guardiansToCreate: 0,
+      generadoEn: payload.generadoEn, studentsToCreate: 0, studentsToUpdate: 0, studentsBaja: 0, studentsPersonalDataToFill: 0, guardiansToCreate: 0,
       linksToCreate: 0, familiesToCreate: 0, alumnosConVariosTutores: 0, staffToCreate: 0, staffToUpdate: 0, usersToDeactivate: 0,
       guards: evaluateGuards({ studentsToBaja: 0, activeStudents: 0, usersToDeactivate: 0, activeLinkedUsers: 0 }),
       skipped, warnings,
@@ -400,6 +455,18 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
       // Solo cruza activo ↔ baja; un estado local manual (suspendido, egresado) no se pisa.
       if (s.estado === "baja" && existing.status === "activo") fields.status = "baja";
       if (s.estado === "activo" && existing.status === "baja") fields.status = "activo";
+      // Datos personales: solo se llenan campos vacíos de EduPay. Si ya hay un valor distinto no se pisa; solo se cuenta.
+      const personal = readPersonalData(s, warnings);
+      const localData: Record<string, string | null | undefined> = {
+        curp: existing.curp, fecha_nacimiento: existing.fechaNacimiento, correo_institucional: existing.correoInstitucional,
+      };
+      for (const key of ["curp", "fecha_nacimiento", "correo_institucional"] as const) {
+        const incoming = personal[key];
+        if (!incoming) continue;
+        const current = clean(localData[key]);
+        if (!current) fields[key] = incoming;
+        else if (current.toLowerCase() !== incoming.toLowerCase()) warnings.datoPersonalDistinto++;
+      }
       if (Object.keys(fields).length) studentUpdates.push({ studentId: existing.studentId, uid, fields });
       continue;
     }
@@ -414,6 +481,7 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
         uid, nombres: clean(s.nombre), apellido_paterno: orNull(s.primerApellido), apellido_materno: orNull(s.segundoApellido),
         nombre_completo: nombre, nivel_escolar: clean(s.nivel).toLowerCase(), grado: orNull(s.grado), grupo: orNull(s.grupo),
         turno: orNull(s.turno), campus_id: campusId, status: s.estado,
+        ...readPersonalData(s, warnings),
       },
     });
   }
@@ -560,6 +628,7 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
       studentsToCreate: studentCreates.length,
       studentsToUpdate: studentUpdates.length,
       studentsBaja: studentUpdates.filter((u) => u.fields.status === "baja").length + studentCreates.filter((c) => c.status === "baja").length,
+      studentsPersonalDataToFill: studentUpdates.filter((u) => u.fields.curp || u.fields.fecha_nacimiento || u.fields.correo_institucional).length,
       guardiansToCreate: guardianCreates.length,
       linksToCreate: newLinks.length,
       familiesToCreate: families.length,

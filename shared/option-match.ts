@@ -30,3 +30,25 @@ export function dedupeOptions(values: readonly string[]): string[] {
   }
   return out;
 }
+
+/** Equivalencias de nivel que usa el Dashboard frente a las opciones de las pantallas. */
+export const NIVEL_ALIASES: Record<string, string> = {
+  preescolar: "Kinder",
+  kinder: "Kinder",
+  bachillerato: "Preparatoria",
+  preparatoria: "Preparatoria",
+};
+
+/**
+ * Devuelve la opción de la lista que corresponde a `value` (sin distinguir mayúsculas ni acentos, y con equivalencias opcionales).
+ * Si ninguna coincide, devuelve el valor tal cual. Sirve para que un `Select` muestre un dato guardado como "primaria"
+ * cuando sus opciones dicen "Primaria"; sin esto el campo se veía vacío aunque el dato sí existía.
+ */
+export function matchOption(options: readonly string[], value: unknown, aliases: Record<string, string> = {}): string {
+  const raw = String(value ?? "");
+  const found = options.find((option) => sameOption(option, raw));
+  if (found) return found;
+  const alias = aliases[normalizeOption(raw)];
+  if (alias && options.includes(alias)) return alias;
+  return raw;
+}

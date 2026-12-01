@@ -82,4 +82,29 @@ test.describe("Estudiantes — filtro por nivel", () => {
     await expect(page.getByText(nombreSecundaria)).toHaveCount(0);
     await expect(page.getByText(/sin resultados/i)).toHaveCount(0);
   });
+
+  test("FN-02: Editar alumno muestra Nivel y Turno aunque estén guardados en minúsculas", async ({ page }) => {
+    await db.query("UPDATE students SET turno = 'matutino' WHERE id = $1", [studentIds[0]]);
+    await restoreSession(page);
+    await page.evaluate(() => {
+      window.history.pushState({}, "", "/estudiantes");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await page.getByPlaceholder(/buscar por nombre/i).fill(nombrePrimaria);
+    const tarjeta = page.locator("div.grid > div").filter({ hasText: nombrePrimaria }).first();
+    await expect(tarjeta).toBeVisible();
+    await tarjeta.getByRole("button").filter({ has: page.locator("svg") }).first().waitFor();
+    // El botón de editar es el que abre el diálogo "Editar alumno".
+    const botones = tarjeta.getByRole("button");
+    const total = await botones.count();
+    for (let i = 0; i < total; i++) {
+      await botones.nth(i).click();
+      if (await page.getByRole("dialog").getByText("Editar alumno").isVisible().catch(() => false)) break;
+      await page.keyboard.press("Escape");
+    }
+    const dialogo = page.getByRole("dialog");
+    await expect(dialogo.getByText("Editar alumno")).toBeVisible();
+    await expect(dialogo.getByRole("combobox").filter({ hasText: /^Primaria$/ })).toHaveCount(1);
+    await expect(dialogo.getByRole("combobox").filter({ hasText: /^Matutino$/ })).toHaveCount(1);
+  });
 });

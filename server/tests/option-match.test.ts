@@ -5,7 +5,7 @@
  * OM-02: las listas de opciones se deduplican y conservan la primera escritura (la predefinida).
  */
 import { describe, it, expect } from "vitest";
-import { dedupeOptions, normalizeOption, sameOption } from "../../shared/option-match";
+import { dedupeOptions, matchOption, NIVEL_ALIASES, normalizeOption, sameOption } from "../../shared/option-match";
 
 describe("Comparación de opciones", () => {
   it("OM-01: 'primaria' y 'Primaria' son la misma opción; 'Secundaria' no", () => {
@@ -23,5 +23,15 @@ describe("Comparación de opciones", () => {
     expect(dedupeOptions(["Kinder", "Primaria", "Secundaria", "primaria", "SECUNDARIA", "bachillerato"]))
       .toEqual(["Kinder", "Primaria", "Secundaria", "bachillerato"]);
     expect(dedupeOptions(["", "  ", "A", "a"])).toEqual(["A"]);
+  });
+
+  it("OM-03: un Select muestra el dato guardado en minúsculas con la opción capitalizada", () => {
+    const niveles = ["Kinder", "Primaria", "Secundaria", "Preparatoria"];
+    expect(matchOption(niveles, "primaria", NIVEL_ALIASES)).toBe("Primaria");
+    expect(matchOption(niveles, "bachillerato", NIVEL_ALIASES)).toBe("Preparatoria");
+    expect(matchOption(niveles, "preescolar", NIVEL_ALIASES)).toBe("Kinder");
+    expect(matchOption(["Matutino", "Vespertino", "Mixto"], "matutino")).toBe("Matutino");
+    expect(matchOption(niveles, "universidad", NIVEL_ALIASES), "sin coincidencia conserva el valor").toBe("universidad");
+    expect(matchOption(niveles, null)).toBe("");
   });
 });

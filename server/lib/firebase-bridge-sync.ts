@@ -41,6 +41,7 @@ export async function loadLocalState(db: Queryable, tenantId: number): Promise<L
     db.query(`SELECT nivel, campus_id FROM firebase_campus_map WHERE tenant_id = $1`, [tenantId]),
     db.query(
       `SELECT fs.firebase_uid, s.id, s.campus_id, s.nivel_escolar, s.grado, s.grupo, s.turno, s.status,
+              s.curp, to_char(s.fecha_nacimiento, 'YYYY-MM-DD') AS fecha_nacimiento, s.correo_institucional,
               (SELECT MIN(fam.family_id) FROM family_students fam WHERE fam.student_id = s.id) AS family_id
          FROM firebase_students fs JOIN students s ON s.id = fs.student_id
         WHERE fs.tenant_id = $1`, [tenantId]),
@@ -77,6 +78,7 @@ export async function loadLocalState(db: Queryable, tenantId: number): Promise<L
     studentByUid: new Map(students.rows.map((r): [string, LocalStudent] => [String(r.firebase_uid), {
       studentId: Number(r.id), campusId: r.campus_id == null ? null : Number(r.campus_id), nivel: r.nivel_escolar ?? null,
       grado: r.grado ?? null, grupo: r.grupo ?? null, turno: r.turno ?? null, status: r.status ?? null,
+      curp: r.curp ?? null, fechaNacimiento: r.fecha_nacimiento ?? null, correoInstitucional: r.correo_institucional ?? null,
       familyId: r.family_id == null ? null : Number(r.family_id),
     }])),
     guardianByUid: new Map(guardians.rows.map((r) => [String(r.subject), { guardianId: Number(r.id), email: r.email ?? null }])),
@@ -94,7 +96,7 @@ export async function loadLocalState(db: Queryable, tenantId: number): Promise<L
   };
 }
 
-const UPDATABLE = new Set(["nivel_escolar", "grado", "grupo", "turno", "campus_id", "status"]);
+const UPDATABLE = new Set(["nivel_escolar", "grado", "grupo", "turno", "campus_id", "status", "curp", "fecha_nacimiento", "correo_institucional"]);
 
 async function executePlan(client: Queryable, plan: SyncPlan, local: LocalState): Promise<void> {
   const tenantId = plan.tenantId;
@@ -129,9 +131,11 @@ async function executePlan(client: Queryable, plan: SyncPlan, local: LocalState)
 
   for (const s of plan.studentCreates) {
     const ins = await client.query(
-      `INSERT INTO students (tenant_id, campus_id, nombres, apellido_paterno, apellido_materno, nombre_completo, nivel_escolar, grado, grupo, turno, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-      [tenantId, s.campus_id, s.nombres, s.apellido_paterno, s.apellido_materno, s.nombre_completo, s.nivel_escolar, s.grado, s.grupo, s.turno, s.status],
+      `INSERT INTO students (tenant_id, campus_id, nombres, apellido_paterno, apellido_materno, nombre_completo, nivel_escolar, grado, grupo, turno, status,
+                              curp, fecha_nacimiento, correo_institucional)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+      [tenantId, s.campus_id, s.nombres, s.apellido_paterno, s.apellido_materno, s.nombre_completo, s.nivel_escolar, s.grado, s.grupo, s.turno, s.status,
+       s.curp ?? null, s.fecha_nacimiento ?? null, s.correo_institucional ?? null],
     );
     const id = Number(ins.rows[0].id);
     await client.query(`INSERT INTO firebase_students (tenant_id, firebase_uid, student_id) VALUES ($1, $2, $3)`, [tenantId, s.uid, id]);

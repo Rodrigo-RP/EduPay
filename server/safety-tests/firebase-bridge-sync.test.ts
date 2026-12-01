@@ -500,6 +500,67 @@ describe("Corridas con escritura: desactivación, límites y concurrencia", () =
   });
 });
 
+describe("Datos personales del alumno desde el Dashboard (CURP, fecha de nacimiento, correo institucional)", () => {
+  const CURP = "GOMC010101HDFRRNA1";
+  const enlazado = (over: Record<string, unknown> = {}) => local({
+    studentByUid: new Map([
+      ["a1", { studentId: 11, campusId: 3, nivel: "primaria", grado: "4to.", grupo: "A", turno: "Matutino", status: "activo", familyId: 5, ...over }],
+      ["a2", { studentId: 12, campusId: 3, nivel: "primaria", grado: "4to.", grupo: "A", turno: "Matutino", status: "activo", familyId: 5 }],
+    ] as any),
+    guardianByUid: new Map([["t1", { guardianId: 21, email: "t1@correo.mx" }]]),
+    existingLinks: new Set(["11:21", "12:21"]),
+  });
+  const conDatos = (over: Record<string, unknown> = {}) => payload({
+    alumnos: [alumno("a1", { curp: CURP, fechaNacimiento: "2015-03-02", correoInstitucional: "Ana@Colegio.mx", ...over }), alumno("a2")],
+  });
+
+  it("DP-01: a un alumno existente con esos campos vacíos se los llena", () => {
+    const plan = planFirebaseSync(conDatos(), enlazado());
+    expect(plan.studentUpdates).toHaveLength(1);
+    expect(plan.studentUpdates[0].fields).toEqual({ curp: CURP, fecha_nacimiento: "2015-03-02", correo_institucional: "ana@colegio.mx" });
+    expect(plan.report.studentsPersonalDataToFill).toBe(1);
+  });
+
+  it("DP-02: un dato que EduPay ya tiene no se pisa; si es distinto solo se cuenta", () => {
+    const plan = planFirebaseSync(conDatos(), enlazado({ curp: "PEGJ900101HDFRRN09", fechaNacimiento: "2014-01-01", correoInstitucional: null }));
+    expect(plan.studentUpdates[0].fields).toEqual({ correo_institucional: "ana@colegio.mx" });
+    expect(plan.report.warnings.datoPersonalDistinto).toBe(2);
+    const igual = planFirebaseSync(conDatos(), enlazado({ curp: CURP.toLowerCase(), fechaNacimiento: "2015-03-02", correoInstitucional: "ana@colegio.mx" }));
+    expect(igual.studentUpdates).toHaveLength(0);
+    expect(igual.report.warnings.datoPersonalDistinto).toBe(0);
+  });
+
+  it("DP-03: CURP, fecha o correo inválidos se ignoran y se cuentan; lo válido sí pasa", () => {
+    const plan = planFirebaseSync(conDatos({ curp: "XXX", fechaNacimiento: "2015-02-31", correoInstitucional: "sin-formato" }), enlazado());
+    expect(plan.studentUpdates).toHaveLength(0);
+    expect(plan.report.warnings).toMatchObject({ curpInvalidaEnPuente: 1, fechaNacimientoInvalidaEnPuente: 1, correoInstitucionalInvalidoEnPuente: 1 });
+    const parcial = planFirebaseSync(conDatos({ curp: "XXX" }), enlazado());
+    expect(parcial.studentUpdates[0].fields).toEqual({ fecha_nacimiento: "2015-03-02", correo_institucional: "ana@colegio.mx" });
+  });
+
+  it("DP-04: una fecha con hora se recorta y una fecha futura o anterior a 1990 se rechaza", () => {
+    expect(planFirebaseSync(conDatos({ fechaNacimiento: "2015-03-02T00:00:00.000Z" }), enlazado()).studentUpdates[0].fields.fecha_nacimiento).toBe("2015-03-02");
+    for (const mala of ["2999-01-01", "1980-01-01", "02/03/2015"]) {
+      const plan = planFirebaseSync(conDatos({ fechaNacimiento: mala }), enlazado());
+      expect(plan.report.warnings.fechaNacimientoInvalidaEnPuente, mala).toBe(1);
+    }
+  });
+
+  it("DP-05: un alumno nuevo nace con los datos que traiga", () => {
+    const plan = planFirebaseSync(conDatos(), local());
+    const a1 = plan.studentCreates.find((s) => s.uid === "a1")!;
+    expect(a1).toMatchObject({ curp: CURP, fecha_nacimiento: "2015-03-02", correo_institucional: "ana@colegio.mx" });
+    const a2 = plan.studentCreates.find((s) => s.uid === "a2")!;
+    expect(a2.curp ?? null).toBeNull();
+  });
+
+  it("DP-06: un Dashboard que todavía no envía estos campos sigue siendo válido y no genera cambios", () => {
+    const plan = planFirebaseSync(payload(), enlazado());
+    expect(plan.studentUpdates).toHaveLength(0);
+    expect(plan.report.studentsPersonalDataToFill).toBe(0);
+  });
+});
+
 describe("normalizeCct", () => {
   it("quita el prefijo, espacios y corrige la O por 0 donde va un dígito", () => {
     expect(normalizeCct("CCT 22PPR0186I")).toBe("22PPR0186I");

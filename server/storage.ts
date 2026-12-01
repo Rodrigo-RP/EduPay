@@ -537,9 +537,9 @@ export class DatabaseStorage implements IStorage {
            c.id AS charge_id, s.id AS student_id, s.nombre_completo AS student_name,
            s.grado AS student_grade, s.nivel_escolar AS student_level,
            con.nombre AS concept_name, c.monto_base_centavos AS charge_amount,
-           COALESCE(c.monto_base_centavos * COALESCE(c.beca_aplicada, 0) / 100, 0)::bigint AS discount_amount,
+           COALESCE(c.beca_aplicada, 0)::numeric AS scholarship_pct,
            COALESCE(c.recargo_aplicado_centavos, 0) AS late_fee_amount,
-           COALESCE((SELECT SUM(p.monto_centavos) FROM payments p WHERE p.charge_id = c.id AND p.estado = 'exitoso'), 0) AS amount_paid,
+           COALESCE((SELECT SUM(pa.amount_centavos) FROM payment_applications pa WHERE pa.charge_id = c.id), 0) AS amount_paid,
            c.fecha_emision AS charge_date, c.fecha_vencimiento AS due_date, c.estado AS status,
            COALESCE(g.nombre_completo, g.nombres || ' ' || COALESCE(g.apellido_paterno, ''), s.nombre_completo) AS guardian_name,
            COALESCE(g.telefono, g.celular, g.telefono_casa_oficina) AS guardian_phone,
@@ -562,12 +562,17 @@ export class DatabaseStorage implements IStorage {
       );
 
       return result.rows.map(row => {
-        const baseAmount = row.charge_amount || 0;
-        const discount = row.discount_amount || 0;
-        const lateFee = row.late_fee_amount || 0;
-        const amountPaid = row.amount_paid || 0;
-        const totalAmount = baseAmount - discount + lateFee;
-        const pendingAmount = totalAmount - amountPaid;
+        // pg devuelve los bigint como texto: se convierten a número antes de operar (sumar texto concatenaba: "280000" + "0" = "2800000").
+        const baseAmount = Number(row.charge_amount || 0);
+        const lateFee = Number(row.late_fee_amount || 0);
+        const amountPaid = Number(row.amount_paid || 0);
+        // Mismo saldo que el cobro y los reportes (monto menos beca, más recargo, menos lo aplicado); cancelado, reestructurado y condonado no se deben.
+        const balance = chargeBalance({
+          monto_base_centavos: baseAmount, beca_aplicada: row.scholarship_pct, recargo_aplicado_centavos: lateFee,
+          ya_pagado: amountPaid, estado: ["condonado", "pagado"].includes(String(row.status)) ? "cancelado" : row.status,
+        });
+        const discount = Math.round(baseAmount * Number(row.scholarship_pct || 0) / 100);
+        const pendingAmount = balance.pendiente_centavos;
         
         // Calcular días vencidos
         const dueDate = new Date(row.due_date);
@@ -578,6 +583,8 @@ export class DatabaseStorage implements IStorage {
         let collectionStatus = "AL_DIA";
         if (row.status === "pagado") {
           collectionStatus = "PAGADO";
+        } else if (["cancelado", "reestructurado", "condonado"].includes(String(row.status))) {
+          collectionStatus = "AL_DIA";
         } else if (pendingAmount > 0) {
           if (daysOverdue > 30) {
             collectionStatus = "MOROSO";

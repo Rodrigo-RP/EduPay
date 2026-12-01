@@ -174,6 +174,23 @@ describe("Cartera única", () => {
     expect(Number(dash.total_pending), "alias del dashboard").toBe(PENDIENTE);
   });
 
+  it("IP-09: Cuentas por cobrar suma números (no texto) y da la misma cartera", async () => {
+    const r = await get(`/api/accounts-receivable`);
+    expect(r.status).toBe(200);
+    const filas = r.body as any[];
+    for (const f of filas) {
+      expect(typeof f.pendiente_pagar_centavos, "el saldo es un número").toBe("number");
+      expect(typeof f.monto_inicial_centavos).toBe("number");
+    }
+    const total = filas.reduce((s, f) => s + f.pendiente_pagar_centavos, 0);
+    expect(total, "total por cobrar").toBe(PENDIENTE);
+    const deD = filas.filter((f) => f.student_id === ids.D);
+    expect(deD.length).toBeGreaterThan(0);
+    expect(deD.every((f) => f.pendiente_pagar_centavos === 0), "cancelado, reestructurado, condonado y pagado no se deben").toBe(true);
+    const b = filas.find((f) => f.student_id === ids.B);
+    expect(b.pendiente_pagar_centavos, "beca 50%, recargo 10000 y pago parcial 20000").toBe(40000);
+  });
+
   it("IP-07: todas las pantallas coinciden en la cartera pendiente", async () => {
     const dash = Number((await get(`/api/admin/dashboard/${campusId}?ciclo=${CICLO}`)).body.ciclo_metrics.por_cobrar);
     const consejo = Number((await get(`/api/reportes/consejo`)).body.kpis.pendiente);

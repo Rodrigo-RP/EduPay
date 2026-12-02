@@ -5,7 +5,7 @@
  * OM-02: las listas de opciones se deduplican y conservan la primera escritura (la predefinida).
  */
 import { describe, it, expect } from "vitest";
-import { dedupeOptions, matchOption, NIVEL_ALIASES, normalizeOption, sameOption } from "../../shared/option-match";
+import { dedupeOptions, matchGrade, matchOption, NIVEL_ALIASES, normalizeOption, ordinalGrade, sameGrade, sameOption } from "../../shared/option-match";
 
 describe("Comparación de opciones", () => {
   it("OM-01: 'primaria' y 'Primaria' son la misma opción; 'Secundaria' no", () => {
@@ -33,5 +33,34 @@ describe("Comparación de opciones", () => {
     expect(matchOption(["Matutino", "Vespertino", "Mixto"], "matutino")).toBe("Matutino");
     expect(matchOption(niveles, "universidad", NIVEL_ALIASES), "sin coincidencia conserva el valor").toBe("universidad");
     expect(matchOption(niveles, null)).toBe("");
+  });
+});
+
+describe("Grado del Dashboard frente a las opciones de la pantalla", () => {
+  const opciones = ["1° Kinder", "4° Primaria", "6° Primaria", "7° (1° Secundaria)", "8° (2° Secundaria)", "9° (3° Secundaria)", "1° Primaria", "1° Semestre"];
+
+  it("OM-04: '4to.' de primaria es '4° Primaria'; '7o.' de secundaria es '7° (1° Secundaria)'", () => {
+    expect(sameGrade("4to.", "primaria", "4° Primaria")).toBe(true);
+    expect(sameGrade("1ro.", "primaria", "1° Primaria")).toBe(true);
+    expect(sameGrade("7o.", "secundaria", "7° (1° Secundaria)")).toBe(true);
+    expect(sameGrade("9o.", "secundaria", "9° (3° Secundaria)")).toBe(true);
+    expect(sameGrade("1ro.", "secundaria", "7° (1° Secundaria)"), "secundaria también admite el número del paréntesis").toBe(true);
+    expect(sameGrade("4° PRIMARIA", "primaria", "4° Primaria")).toBe(true);
+  });
+
+  it("OM-05: no mezcla niveles ni números distintos", () => {
+    expect(sameGrade("4to.", "secundaria", "4° Primaria")).toBe(false);
+    expect(sameGrade("1ro.", "primaria", "1° Kinder")).toBe(false);
+    expect(sameGrade("5to.", "primaria", "4° Primaria")).toBe(false);
+    expect(sameGrade("7o.", "primaria", "7° (1° Secundaria)")).toBe(false);
+    expect(sameGrade("Prueba", "primaria", "4° Primaria")).toBe(false);
+    expect(sameGrade(null, "primaria", "4° Primaria")).toBe(false);
+    expect(ordinalGrade("2do.")).toBe(2);
+    expect(ordinalGrade("4° Primaria")).toBeNull();
+  });
+
+  it("OM-06: un Select muestra la opción correcta para el grado guardado", () => {
+    expect(matchGrade(opciones, "4to.", "primaria")).toBe("4° Primaria");
+    expect(matchGrade(opciones, "8o.", "secundaria")).toBe("8° (2° Secundaria)");
   });
 });

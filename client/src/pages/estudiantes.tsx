@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useLocation } from "wouter";
 import { getCurrentCiclo, generateCiclosList } from "@/hooks/use-academic-filter";
-import { dedupeOptions, matchOption, NIVEL_ALIASES, sameOption } from "@shared/option-match";
+import { dedupeOptions, matchGrade, matchOption, NIVEL_ALIASES, sameGrade, sameOption } from "@shared/option-match";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -1106,6 +1106,10 @@ export default function Estudiantes() {
   // Las opciones se deduplican sin distinguir mayúsculas ni acentos: los alumnos del Dashboard traen "primaria" y la lista predefinida
   // dice "Primaria"; antes aparecían las dos y la predefinida no encontraba a nadie.
   const grados = dedupeOptions([...gradosEducativos, ...gradosBD]);
+  // Grados guardados que no corresponden a ninguna opción predefinida (el "4to." del Dashboard ya cuenta como "4° Primaria").
+  const gradosSinOpcion = Array.from(new Set(estudiantes
+    .filter((e: any) => e.grado && !gradosEducativos.some((o) => sameGrade(e.grado, e.nivel_escolar, o)))
+    .map((e: any) => e.grado))) as string[];
   const grupos = dedupeOptions([...gruposEducativos, ...gruposBD]);
   const secciones = dedupeOptions([...seccionesEducativas, ...seccionesBD]);
   const ciclosEscolares = dedupeOptions([...ciclosEducativos, ...ciclosEscolaresBD]);
@@ -1146,7 +1150,7 @@ export default function Estudiantes() {
       estudiante.nombres?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       estudiante.apellido_paterno?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       estudiante.apellido_materno?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchGrado = selectedGrado === "all" || sameOption(estudiante.grado, selectedGrado);
+    const matchGrado = selectedGrado === "all" || sameGrade(estudiante.grado, estudiante.nivel_escolar, selectedGrado);
     const matchGrupo = selectedGrupo === "all" || sameOption(estudiante.grupo, selectedGrupo);
     const matchSeccion = selectedSeccion === "all" || sameOption(estudiante.nivel_escolar, selectedSeccion);
     const matchCiclo = selectedCicloEscolar === "all" || !estudiante.ciclo_escolar || sameOption(estudiante.ciclo_escolar, selectedCicloEscolar);
@@ -1425,10 +1429,10 @@ export default function Estudiantes() {
                         ))}
                       </div>
                     ))}
-                    {gradosBD.filter(g => !gradosEducativos.includes(g)).length > 0 && (
+                    {gradosSinOpcion.length > 0 && (
                       <div>
                         <div className="px-2 py-1 text-xs font-semibold text-gray-500 uppercase bg-gray-100 sticky top-0">Otros</div>
-                        {gradosBD.filter(g => !gradosEducativos.includes(g)).map((g) => (
+                        {gradosSinOpcion.map((g) => (
                           <SelectItem key={g} value={g} className="pl-4">{g}</SelectItem>
                         ))}
                       </div>
@@ -2427,7 +2431,7 @@ export default function Estudiantes() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <Label htmlFor="estudiante_grado">Grado *</Label>
-                    <Select value={formData.estudiante_grado} onValueChange={(value) => handleInputChange('estudiante_grado', value)}>
+                    <Select value={matchGrade(gradosEducativos, formData.estudiante_grado, formData.estudiante_nivel_escolar)} onValueChange={(value) => handleInputChange('estudiante_grado', value)}>
                       <SelectTrigger>
                         <SelectValue placeholder="Seleccionar grado" />
                       </SelectTrigger>

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { useLocation } from "wouter";
 import { getCurrentCiclo, generateCiclosList } from "@/hooks/use-academic-filter";
 import { dedupeOptions, matchGrade, matchOption, NIVEL_ALIASES, sameGrade, sameOption } from "@shared/option-match";
+import { dateOnly } from "@shared/date-only";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -743,7 +744,7 @@ export default function Estudiantes() {
       estudiante_apellido_paterno: student.apellido_paterno || "",
       estudiante_apellido_materno: student.apellido_materno || "",
       estudiante_curp: student.curp || "",
-      estudiante_fecha_nacimiento: student.fecha_nacimiento || "",
+      estudiante_fecha_nacimiento: dateOnly(student.fecha_nacimiento),
       estudiante_tipo_sangre: student.tipo_sangre || "",
       estudiante_correo_institucional: student.correo_institucional || "",
       estudiante_nivel_escolar: student.nivel_escolar || "",
@@ -1868,7 +1869,7 @@ export default function Estudiantes() {
                 {[
                   ["CURP",       viewingStudent?.curp],
                   ["Correo institucional", viewingStudent?.correo_institucional],
-                  ["Fecha de nacimiento", viewingStudent?.fecha_nacimiento],
+                  ["Fecha de nacimiento", dateOnly(viewingStudent?.fecha_nacimiento)],
                   ["Tipo de sangre",      viewingStudent?.tipo_sangre],
                   ["Turno",              viewingStudent?.turno],
                   ["Estatus",            viewingStudent?.status],

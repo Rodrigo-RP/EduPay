@@ -5,6 +5,7 @@
  * OM-02: las listas de opciones se deduplican y conservan la primera escritura (la predefinida).
  */
 import { describe, it, expect } from "vitest";
+import { dateOnly } from "../../shared/date-only";
 import { dedupeOptions, matchGrade, matchOption, NIVEL_ALIASES, normalizeOption, ordinalGrade, sameGrade, sameOption } from "../../shared/option-match";
 
 describe("Comparación de opciones", () => {
@@ -62,5 +63,15 @@ describe("Grado del Dashboard frente a las opciones de la pantalla", () => {
   it("OM-06: un Select muestra la opción correcta para el grado guardado", () => {
     expect(matchGrade(opciones, "4to.", "primaria")).toBe("4° Primaria");
     expect(matchGrade(opciones, "8o.", "secundaria")).toBe("8° (2° Secundaria)");
+  });
+
+  it("OM-07: la fecha de nacimiento llega como ISO y el campo de fecha solo acepta AAAA-MM-DD", () => {
+    expect(dateOnly("2012-05-03T00:00:00.000Z")).toBe("2012-05-03");
+    expect(dateOnly("2012-05-03")).toBe("2012-05-03");
+    expect(dateOnly("2012-05-03 00:00:00")).toBe("2012-05-03");
+    expect(dateOnly(null)).toBe("");
+    expect(dateOnly(undefined)).toBe("");
+    expect(dateOnly("03/05/2012")).toBe("");
+    expect(dateOnly("basura")).toBe("");
   });
 });

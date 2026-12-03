@@ -12321,9 +12321,9 @@
     {
       "schema_name": "public",
       "table_name": "external_identities",
-      "name": "external_identities_exactly_one_target",
+      "name": "external_identities_at_least_one_target",
       "type": "c",
-      "definition": "CHECK (((user_id IS NOT NULL) <> (guardian_id IS NOT NULL)))",
+      "definition": "CHECK (((user_id IS NOT NULL) OR (guardian_id IS NOT NULL)))",
       "validated": true,
       "deferrable": false,
       "deferred": false

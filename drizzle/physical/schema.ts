@@ -1698,7 +1698,7 @@ export const studentGuardian = pgTable("student_guardian", {
 ]);
 
 // Identidades externas (Firebase) vinculadas a un usuario de personal o a un tutor de EduPay.
-// La llave es el uid de Firebase Auth. Un uid pertenece a una sola persona de EduPay y viceversa.
+// La llave es el uid de Firebase Auth. Un uid es una sola persona: puede ser usuario de personal, tutor, o ambos (personal que también es padre).
 export const externalIdentities = pgTable("external_identities", {
 	id: serial().primaryKey().notNull(),
 	provider: varchar({ length: 32 }).default('firebase').notNull(),
@@ -1734,7 +1734,7 @@ export const externalIdentities = pgTable("external_identities", {
 			foreignColumns: [users.id],
 			name: "external_identities_linked_by_fkey"
 		}).onDelete("set null"),
-	check("external_identities_exactly_one_target", sql`(user_id IS NOT NULL) <> (guardian_id IS NOT NULL)`),
+	check("external_identities_at_least_one_target", sql`(user_id IS NOT NULL) OR (guardian_id IS NOT NULL)`),
 ]);
 
 // uid de Firebase de un alumno ↔ alumno de EduPay (lo llena la sincronización del puente).

@@ -561,6 +561,27 @@ describe("Datos personales del alumno desde el Dashboard (CURP, fecha de nacimie
   });
 });
 
+describe("Tutor cuyo uid ya es un usuario del sistema (personal que también es padre)", () => {
+  it("TU-01: se crea el tutor marcando que su identidad ya existe; se avisa y el resto sigue igual", () => {
+    const plan = planFirebaseSync(
+      payload({ tutores: [tutor("t1"), tutor("t2")], vinculos: [vinculo("t1", "a1"), vinculo("t2", "a2")] }),
+      local(linked([["t1", linkedUser(50, { role: "administrador_general" })]])),
+    );
+    expect(plan.guardianCreates.map((g) => [g.uid, g.existingUserIdentity === true])).toEqual([["t1", true], ["t2", false]]);
+    expect(plan.report.warnings.tutorEsUsuarioDelSistema).toBe(1);
+    expect(plan.report.guardiansToCreate).toBe(2);
+  });
+
+  it("TU-02: un tutor que ya existe como tutor no se vuelve a crear ni se marca", () => {
+    const plan = planFirebaseSync(
+      payload(),
+      local({ ...linked([["t1", linkedUser(50)]]), guardianByUid: new Map([["t1", { guardianId: 21, email: "t1@correo.mx" }]]) }),
+    );
+    expect(plan.guardianCreates).toEqual([]);
+    expect(plan.report.warnings.tutorEsUsuarioDelSistema).toBe(0);
+  });
+});
+
 describe("normalizeCct", () => {
   it("quita el prefijo, espacios y corrige la O por 0 donde va un dígito", () => {
     expect(normalizeCct("CCT 22PPR0186I")).toBe("22PPR0186I");

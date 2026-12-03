@@ -111,11 +111,18 @@ async function executePlan(client: Queryable, plan: SyncPlan, local: LocalState)
       [g.nombres, g.apellido_paterno, g.apellido_materno, g.email, g.nombre_completo, g.celular, g.telefono_casa_oficina, tenantId, g.campus_id],
     );
     const id = Number(ins.rows[0].id);
-    const ident = await client.query(
-      `INSERT INTO external_identities (provider, subject, tenant_id, guardian_id, linked_by)
-       VALUES ('firebase', $1, $2, $3, NULL) ON CONFLICT (provider, subject) DO NOTHING`,
-      [g.uid, tenantId, id],
-    );
+    // Personal que también es padre: su identidad ya existe ligada a un usuario; se le agrega el tutor (la restricción permite ambos).
+    const ident = g.existingUserIdentity
+      ? await client.query(
+        `UPDATE external_identities SET guardian_id = $3
+          WHERE provider = 'firebase' AND subject = $1 AND tenant_id = $2 AND guardian_id IS NULL AND user_id IS NOT NULL`,
+        [g.uid, tenantId, id],
+      )
+      : await client.query(
+        `INSERT INTO external_identities (provider, subject, tenant_id, guardian_id, linked_by)
+         VALUES ('firebase', $1, $2, $3, NULL) ON CONFLICT (provider, subject) DO NOTHING`,
+        [g.uid, tenantId, id],
+      );
     if (!ident.rowCount) throw new Error("Un uid de Firebase ya está vinculado a otra persona de EduPay; se cancela toda la sincronización.");
     guardianIds.set(g.uid, id);
   }

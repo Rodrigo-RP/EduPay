@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { sameOption } from "@shared/option-match";
+import { dedupeOptions, sameOption } from "@shared/option-match";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1479,7 +1479,7 @@ export default function Familias() {
                       {['Kinder','Primaria','Secundaria','Preparatoria'].map(s => (
                         <SelectItem key={s} value={s}>{s}</SelectItem>
                       ))}
-                      {seccionesBD.filter(s => !['Kinder','Primaria','Secundaria','Preparatoria'].includes(s)).map(s => (
+                      {dedupeOptions(seccionesBD).filter(s => !['Kinder','Primaria','Secundaria','Preparatoria'].some(known => sameOption(known, s))).map(s => (
                         <SelectItem key={s} value={s}>{s}</SelectItem>
                       ))}
                     </SelectContent>

@@ -164,6 +164,12 @@ describe("Gestión real de familias sobre heliumdb", () => {
     expect((await api("GET", `/api/families/${actor.campusId}`)).body.some((f: any) => f.id === second.family_id)).toBe(false);
     expect((await api("GET", `/api/families/${actor.campusId}?status=archivada`)).body.some((f: any) => f.id === second.family_id)).toBe(true);
   });
+  it("la lista de familias trae el nivel escolar de cada alumno vinculado (lo usa el filtro de nivel)", async () => {
+    const list = (await api("GET", `/api/families/${actor.campusId}`)).body;
+    const family = list.find((f: any) => f.id === first.family_id);
+    expect(family.estudiantes.length).toBeGreaterThan(0);
+    for (const student of family.estudiantes) expect(student).toHaveProperty("nivel_escolar");
+  });
   it("auditoría identifica al actor/campos sin CURP ni RFC completos", async () => {
     const rows = await pool.query("SELECT user_id,metadata::text AS meta FROM audit_log WHERE entity_type='family' AND entity_id=$1", [first.family_id]);
     expect(rows.rows.length).toBeGreaterThanOrEqual(2);

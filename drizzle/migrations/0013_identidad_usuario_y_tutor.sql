@@ -1,0 +1,2 @@
+ALTER TABLE "external_identities" DROP CONSTRAINT "external_identities_exactly_one_target";--> statement-breakpoint
+ALTER TABLE "external_identities" ADD CONSTRAINT "external_identities_at_least_one_target" CHECK ((user_id IS NOT NULL) OR (guardian_id IS NOT NULL));

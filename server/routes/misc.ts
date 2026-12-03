@@ -1414,7 +1414,7 @@ export function registerMiscRoutes(app: Express): void {
       const withStudents = await Promise.all(
         withBalance.map(async (f) => {
           const rows = await pool.query(
-            `SELECT s.id, s.nombre_completo, s.grado, s.grupo
+            `SELECT s.id, s.nombre_completo, s.nivel_escolar, s.grado, s.grupo
              FROM family_students fs
              JOIN students s ON s.id = fs.student_id
              WHERE fs.family_id = $1 AND s.tenant_id=$2 AND s.campus_id=$3`,

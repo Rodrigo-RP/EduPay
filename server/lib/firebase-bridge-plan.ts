@@ -225,6 +225,8 @@ export interface GuardianCreate {
   celular: string | null;
   telefono_casa_oficina: string | null;
   campus_id: number;
+  /** La identidad (firebase, uid) ya existe ligada a un usuario del sistema (personal que también es padre): se completa con este tutor en vez de crear otra. */
+  existingUserIdentity?: boolean;
 }
 
 export interface NewFamily {
@@ -287,6 +289,8 @@ export type WarningKey =
   | "correoInstitucionalInvalidoEnPuente"
   /** El alumno ya tiene ese dato en EduPay y es distinto al del Dashboard: no se pisa; alguien decide. */
   | "datoPersonalDistinto"
+  /** Persona del personal (usuario de EduPay) que el Dashboard también lista como padre: se le crea el tutor y se completa su identidad. Informativo. */
+  | "tutorEsUsuarioDelSistema"
   /** Un superadministrador de la plataforma figura de baja en el Dashboard: nunca se desactiva solo; lo decide una persona. */
   | "superadminEnBajaEnDashboard";
 
@@ -327,7 +331,7 @@ const emptySkips = (): Record<SkipReason, number> => ({
 const emptyWarnings = (): Record<WarningKey, number> => ({
   vinculosLocalesAusentesEnPuente: 0, alumnosLocalesAusentesEnPuente: 0, correoDeTutorCambio: 0, alumnosNuevosEnBaja: 0,
   telefonoOmitidoPorLargo: 0, personalLocalAusenteEnPuente: 0, superadminEnBajaEnDashboard: 0,
-  curpInvalidaEnPuente: 0, fechaNacimientoInvalidaEnPuente: 0, correoInstitucionalInvalidoEnPuente: 0, datoPersonalDistinto: 0,
+  curpInvalidaEnPuente: 0, fechaNacimientoInvalidaEnPuente: 0, correoInstitucionalInvalidoEnPuente: 0, datoPersonalDistinto: 0, tutorEsUsuarioDelSistema: 0,
 });
 
 /** CURP con formato oficial, en mayúsculas; null si viene vacía o inválida (`invalid` distingue ambas). */
@@ -540,10 +544,13 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
       if (v !== null && v.length > PHONE_MAX_LENGTH) { warnings.telefonoOmitidoPorLargo++; return null; }
       return v;
     };
+    const existingUserIdentity = local.linkedStaffUsers?.has(uid) === true;
+    if (existingUserIdentity) warnings.tutorEsUsuarioDelSistema++;
     guardianCreates.push({
       uid, nombres: clean(t.nombre) || nombre, apellido_paterno: orNull(t.primerApellido), apellido_materno: orNull(t.segundoApellido),
       nombre_completo: nombre || clean(t.email), email: clean(t.email).toLowerCase(), celular: phone(t.telefono),
       telefono_casa_oficina: phone(t.telefonoCasa), campus_id: campusId,
+      ...(existingUserIdentity ? { existingUserIdentity: true } : {}),
     });
   }
 

@@ -1,22 +1,4 @@
 import { schoolDateSQL } from "@shared/school-date";
-/**
- * RPT-06 — Reporte Contable / Fiscal
- *
- * GET  /api/reportes/contable          — FISCAL.READ
- *   Reemplaza R9 (/api/fiscal/reportes-contables).
- *   Bug corregido: el parámetro `periodo` se recibía pero se ignoraba en SQL;
- *   la query siempre devolvía los últimos 12 meses sin importar el valor.
- *   Fix: cuando `periodo` está presente (formato YYYY-MM), agrega
- *     WHERE DATE_TRUNC('month', p.created_at) = DATE_TRUNC('month', $N::date)
- *   y elimina el LIMIT 12 para ese caso.
- *
- * POST /api/reportes/contable/exportar — REPORTS.EXPORT
- *   Genera Excel o PDF via exportReport().
- *
- * Filtros soportados:
- *   ciclo   — charges.ciclo_escolar = $ciclo
- *   periodo — YYYY-MM → DATE_TRUNC('month', p.created_at) = periodo
- */
 
 import { Express } from "express";
 import { pool }    from "../db";

@@ -214,7 +214,7 @@ function buildBuckets(
     const b = map.get(key)!;
     const pct =
       total_cartera_centavos > 0
-        ? Math.round((b.monto / total_cartera_centavos) * 10000) / 100 // 2 decimales
+        ? Math.round((b.monto / total_cartera_centavos) * 10000) / 100 
         : 0;
     return {
       key,

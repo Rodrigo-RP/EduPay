@@ -297,38 +297,21 @@ describe("M17 — migración 017: CHECK constraints en DB", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CE — CURP bloqueante en edición individual (PATCH /api/admin/students/:id)
+// CE — La edición individual de alumnos ya no existe en EduPay (los datos viven en el Dashboard)
 // ─────────────────────────────────────────────────────────────────────────────
-describe("CE — CURP bloqueante: PATCH /api/admin/students/:id", () => {
-
-  // ── CE-01: CURP inválida → 400 ────────────────────────────────────────────
-  // La validación es BLOQUEANTE: el endpoint devuelve 400 antes de hacer UPDATE.
-  it("CE-01: CURP de formato incorrecto → 400, mensaje de error SAT, curp del alumno no cambia", async () => {
-    const r    = await PATCH(`/api/admin/students/${studentId}`, { curp: "FORMATO-INVALIDO" });
-    const body = await r.json() as any;
-
-    expect(r.status, `body: ${JSON.stringify(body)}`).toBe(400);
-    expect(body.message).toMatch(/CURP inválida/i);
-
-    // El alumno se creó sin CURP — debe seguir siendo NULL
-    const { rows } = await pool.query(
-      `SELECT curp FROM students WHERE id = $1`, [studentId]
-    );
+describe("CE — PATCH /api/admin/students/:id está retirado (410)", () => {
+  it("CE-01: una CURP inválida ya no llega a validarse: 410 y el alumno no cambia", async () => {
+    const r = await PATCH(`/api/admin/students/${studentId}`, { curp: "FORMATO-INVALIDO" });
+    expect(r.status).toBe(410);
+    const { rows } = await pool.query(`SELECT curp FROM students WHERE id = $1`, [studentId]);
     expect(rows[0].curp).toBeNull();
   });
 
-  // ── CE-02: CURP válida → 200, valor guardado ──────────────────────────────
-  it("CE-02: CURP de formato correcto → 200, CURP actualizada en DB", async () => {
-    const curpValida = "JUGM900101HDFXXX01";
-    const r    = await PATCH(`/api/admin/students/${studentId}`, { curp: curpValida });
-    const body = await r.json() as any;
-
-    expect(r.status, `body: ${JSON.stringify(body)}`).toBe(200);
-
-    const { rows } = await pool.query(
-      `SELECT curp FROM students WHERE id = $1`, [studentId]
-    );
-    expect(rows[0].curp).toBe(curpValida);
+  it("CE-02: una CURP válida tampoco se guarda: 410 y el alumno no cambia", async () => {
+    const r = await PATCH(`/api/admin/students/${studentId}`, { curp: "JUGM900101HDFXXX01" });
+    expect(r.status).toBe(410);
+    const { rows } = await pool.query(`SELECT curp FROM students WHERE id = $1`, [studentId]);
+    expect(rows[0].curp).toBeNull();
   });
 });
 

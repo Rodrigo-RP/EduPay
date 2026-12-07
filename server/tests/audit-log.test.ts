@@ -256,7 +256,7 @@ async function run() {
         campus_id: 9999, // attacker-supplied, should be overridden
       }),
     });
-    assert(createRes.status === 201, "Student creation succeeds");
+    assert(createRes.status === 410, "Student creation is retired (410): students are created in the Dashboard");
 
     if (createRes.status === 201) {
       const created = await json(createRes) as any;

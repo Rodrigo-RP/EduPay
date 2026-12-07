@@ -67,14 +67,13 @@ afterAll(async () => {
 });
 
 describe("Alumnos y conceptos", () => {
-  it("IV-01: CURP y status inválidos se rechazan; una CURP válida se guarda en mayúsculas", async () => {
+  it("IV-01: el alta de alumnos ya no existe en EduPay (410), con cuerpo válido o inválido, y no crea filas", async () => {
     const base = { nombres: "IV Val", apellido_paterno: "Prueba", nivel_escolar: "Primaria", grado: "1", grupo: "A" };
-    expect((await api("POST", "/api/admin/students", { ...base, curp: "XXX" })).status).toBe(400);
-    expect((await api("POST", "/api/admin/students", { ...base, status: "zzz-no-valido" })).status).toBe(400);
-    const ok = await api("POST", "/api/admin/students", { ...base, nombres: "IV Ok", curp: "gomc010101hdfrrna1", status: "Activo" });
-    expect(ok.status).toBe(201);
-    expect(ok.body.curp).toBe("GOMC010101HDFRRNA1");
-    expect(ok.body.status).toBe("activo");
+    for (const body of [{ ...base, curp: "XXX" }, { ...base, status: "zzz-no-valido" }, { ...base, nombres: "IV Ok", curp: "gomc010101hdfrrna1", status: "Activo" }]) {
+      expect((await api("POST", "/api/admin/students", body)).status).toBe(410);
+    }
+    const creados = await pool.query(`SELECT id FROM students WHERE tenant_id = $1 AND nombres IN ('IV Val','IV Ok')`, [tenantId]);
+    expect(creados.rowCount).toBe(0);
   });
 
   it("IV-02: concepto sin nombre 400; editar sin iva lo conserva; monto inválido 400", async () => {

@@ -1,7 +1,6 @@
 import { useAuth } from "@/hooks/use-auth";
 import { UserRole } from "@shared/permissions";
 import DashboardAdmisiones from "@/pages/dashboard-admisiones";
-import DashboardCaja from "@/pages/dashboard-caja";
 import DashboardContador from "@/pages/dashboard-contador";
 import AdminDashboard from "@/pages/admin-dashboard";
 
@@ -16,7 +15,6 @@ export default function RoleBasedDashboard() {
   switch (userRole) {
     case 'super_admin':
     case 'administrador_general':
-    case 'admin':
       return <AdminDashboard />;
     
     case 'administrador_campus':
@@ -26,11 +24,7 @@ export default function RoleBasedDashboard() {
     case 'admisiones':
       return <DashboardAdmisiones />;
     
-    case 'caja':
-      return <DashboardCaja />;
-    
     case 'contador_general':
-    case 'contador':
       // Dashboard enfocado en reportes financieros y contables
       return <DashboardContador />;
     

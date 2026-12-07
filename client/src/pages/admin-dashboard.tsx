@@ -16,7 +16,7 @@ import { useInstitution } from "@/hooks/use-institution";
 import { useAcademicFilter } from "@/hooks/use-academic-filter";
 import { useLocation } from "wouter";
 import {
-  AlertTriangle, CheckCircle, DollarSign, TrendingUp, TrendingDown,
+  AlertTriangle, CheckCircle, TrendingUp, TrendingDown,
   Clock, XCircle, ArrowRight, RefreshCw, Users, Calendar,
   ShieldAlert, GraduationCap, Banknote,
 } from "lucide-react";
@@ -144,7 +144,6 @@ export default function AdminDashboard() {
   useEffect(() => {
     if (user && userRole) {
       if (userRole === "admisiones") { setLocation("/dashboard-admisiones"); return; }
-      if (userRole === "caja")       { setLocation("/dashboard-caja");        return; }
     }
   }, [user, userRole, setLocation]);
 

@@ -74,20 +74,14 @@ afterAll(async () => {
 });
 
 describe("Alta de alumno", () => {
-  it("CH-01: descarta id, username, password_hash, campus y escuela del cuerpo", async () => {
+  it("CH-01: el alta ya no existe (410); un cuerpo con id, credenciales, campus y escuela no crea ninguna fila", async () => {
     const r = await api(adminToken, "POST", "/api/admin/students", {
       id: 999999, username: "qa-hack", password_hash: "hack", campus_id: 1, tenant_id: 1, nombre_completo: "Impuesto",
       nombres: "CH Nuevo", apellido_paterno: "Hack", nivel_escolar: "Primaria", grado: "2°", status: "activo",
     });
-    expect(r.status).toBe(201);
-    const row = (await pool.query(`SELECT id, username, password_hash, campus_id, tenant_id, nombre_completo FROM students WHERE id = $1`, [r.body.id])).rows[0];
-    expect(row.id).not.toBe(999999);
-    expect(row.username).toBeNull();
-    expect(row.password_hash).toBeNull();
-    expect(row.campus_id).toBe(campusId);
-    expect(row.tenant_id).toBe(tenantId);
-    expect(row.nombre_completo).toBe("CH Nuevo Hack");
-    expect(r.body).not.toHaveProperty("password_hash", "hack");
+    expect(r.status).toBe(410);
+    const filas = await pool.query(`SELECT id FROM students WHERE id = 999999 OR username = 'qa-hack' OR nombres = 'CH Nuevo'`);
+    expect(filas.rowCount).toBe(0);
   });
 });
 

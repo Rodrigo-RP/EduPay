@@ -93,7 +93,6 @@ export const APP_ROUTES: AppRoute[] = [
   // ── Herramientas técnicas / rutas excluidas del asistente ─────────────────
   { path: "/migracion",               label: "Migración",                keywords: [], assistantExcluded: true },
   { path: "/migration-refeerence",    label: "Migration Reference",      keywords: [], assistantExcluded: true },
-  { path: "/cuentas-standalone",      label: "Cuentas Standalone",       keywords: [], assistantExcluded: true },
   { path: "/demo-aprobaciones",       label: "Demo Aprobaciones",        keywords: [], assistantExcluded: true },
   { path: "/demo-setup",              label: "Demo Setup",               keywords: [], assistantExcluded: true },
   { path: "/profile",                 label: "Profile (alias)",           keywords: [], assistantExcluded: true },

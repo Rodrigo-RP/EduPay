@@ -199,6 +199,26 @@ describe("POST /api/import/data — guard de módulo y atomicidad", () => {
     expect(dbCheck.rows.length).toBe(1);
   });
 
+  it("IGM-06B: reimportar el mismo tutor (y repetirlo en el mismo archivo) no lo duplica", async () => {
+    const email = `igm-dup-${Date.now()}@test.com`;
+    createdGuardianEmails.push(email);
+
+    const csv = `nombre_completo,email\nTutor IGM Dup,${email}\nTutor IGM Dup,${email}`;
+    const first = await importCsv(tokenAdmin, "estudiantes", "tutores", csv);
+    expect(first.status).toBe(200);
+    expect(first.body.successful).toBe(1);
+    expect(first.body.skipped).toBe(1);
+
+    const second = await importCsv(tokenAdmin, "estudiantes", "tutores", csv);
+    expect(second.status).toBe(200);
+    expect(second.body.successful).toBe(0);
+    expect(second.body.skipped).toBe(2);
+    expect(second.body.skipped_details.join(" ")).toContain("correo");
+
+    const dbCheck = await pool.query("SELECT id FROM guardians WHERE email = $1 AND tenant_id = $2", [email, TENANT_ID]);
+    expect(dbCheck.rows.length).toBe(1);
+  });
+
   // ── IGM-07: Fila con error de validación → failed++, resto continúa ──────
   it("IGM-07: fila sin nombre_completo → failed=1, fila válida siguiente → successful=1", async () => {
     const curp = uniqueTestCurp("GUMB");

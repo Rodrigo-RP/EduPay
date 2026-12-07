@@ -6,6 +6,9 @@
  *
  * Patrón: reproduce → bloqueo (403) → control positivo (2xx) → verificación DB
  *
+ * NOTA (7-dic-2026): el alta (POST) y la edición (PATCH) de alumnos se retiraron de EduPay; responden 410.
+ * Las pruebas de importación y lectura se conservan. Lo que sigue describe el estado histórico del guard.
+ *
  * VULNERABILIDAD REPRODUCIDA (antes del fix):
  *   - GET  /api/students              → 200 para cualquier rol autenticado (sin guard)
  *   - POST /api/admin/students        → handler alcanzado sin permiso check (500/storage)
@@ -24,6 +27,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import jwt from "../test-support/session-jwt";
 import { pool } from "../db";
+import { storage } from "../storage";
 
 const BASE       = "http://localhost:5000";
 import { JWT_SECRET } from "../routes/shared";
@@ -37,9 +41,7 @@ let admisionesId = 0;
 let asistenteId = 0;
 let contadorId  = 0;
 let auxiliarId  = 0;
-let baseStudentId = 0;   // alumno pre-creado en DB para tests de PATCH
-let createdByAdminId = 0;
-let createdByAdmisionesId = 0;
+let baseStudentId = 0;   // alumno pre-creado en DB para las pruebas de edición retirada
 
 const TS = Date.now().toString().slice(-7);
 
@@ -110,29 +112,13 @@ beforeAll(async () => {
   tokenContador   = makeToken(contadorId,   "contador_general");
   tokenAuxiliar   = makeToken(auxiliarId,   "auxiliar_contable");
 
-  // Alumno base para tests de PATCH y GET — creado vía API para que Drizzle
-  // resuelva el orden real de columnas (INSERT SQL directo falla si la DB tiene
-  // columnas NOT NULL que no refleja el schema TypeScript).
-  const sResp = await fetch(`${BASE}/api/admin/students`, {
-    method : "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenAdmin}` },
-    body   : JSON.stringify({
-      nombres          : "Base",
-      apellido_paterno : "Alumno",
-      apellido_materno : "STUTest",
-      nivel_escolar    : "primaria",
-      grado            : "1",
-      grupo            : "A",
-      turno            : "matutino",
-      status           : "activo",
-    }),
-  });
-  if (!sResp.ok) {
-    const txt = await sResp.text();
-    throw new Error(`beforeAll: no se pudo crear alumno base (${sResp.status}): ${txt}`);
-  }
-  const sJson = await sResp.json();
-  baseStudentId = sJson.id;
+  // Alumno base: el alta por HTTP está retirada (los alumnos llegan del Dashboard), se inserta con storage.
+  const base = await storage.createStudent({
+    nombres: "Base", apellido_paterno: "Alumno", apellido_materno: "STUTest",
+    nivel_escolar: "primaria", grado: "1", grupo: "A", turno: "matutino", status: "activo",
+    campus_id: campusId, tenant_id: tenantId,
+  } as any);
+  baseStudentId = base.id;
 });
 
 // ── Teardown ──────────────────────────────────────────────────────────────────
@@ -198,28 +184,6 @@ describe("STU — Guard MODULES.STUDENTS en endpoints de alumnos", () => {
   // ────────────────────────────────────────────────────────────────────────────
   describe("BLOQUEO (403) — roles sin el permiso de módulo requerido", () => {
 
-    it("STU-01: contador_general POST create → 403, DB sin cambio", async () => {
-      const before = await countStudents();
-      const resp   = await postStudent(tokenContador);
-      expect(resp.status, `got ${resp.status}: ${await resp.clone().text()}`).toBe(403);
-      const body = await resp.json();
-      expect(body.message).toMatch(/permiso/i);
-      expect(await countStudents()).toBe(before);  // DB intacta
-    });
-
-    it("STU-02: contador_general PATCH update → 403, DB sin cambio", async () => {
-      const before = await pool.query(
-        `SELECT grupo FROM students WHERE id = $1`, [baseStudentId]
-      );
-      const resp = await patchStudent(tokenContador, baseStudentId);
-      expect(resp.status, `got ${resp.status}`).toBe(403);
-      // DB sin cambio
-      const after = await pool.query(
-        `SELECT grupo FROM students WHERE id = $1`, [baseStudentId]
-      );
-      expect(after.rows[0].grupo).toBe(before.rows[0].grupo);
-    });
-
     it("STU-03: contador_general IMPORT → 403 (guard antes del check de archivo)", async () => {
       const resp = await importStudents(tokenContador); // sin archivo
       expect(resp.status, `got ${resp.status}`).toBe(403);
@@ -228,29 +192,51 @@ describe("STU — Guard MODULES.STUDENTS en endpoints de alumnos", () => {
       expect(body.message).not.toContain("No se proporcionó archivo");
     });
 
-    it("STU-04: auxiliar_contable POST create → 403 (tiene READ, no CREATE)", async () => {
-      const resp = await postStudent(tokenAuxiliar);
-      expect(resp.status).toBe(403);
-    });
-
-    it("STU-05: auxiliar_contable PATCH update → 403 (tiene READ, no UPDATE)", async () => {
-      const resp = await patchStudent(tokenAuxiliar, baseStudentId);
-      expect(resp.status).toBe(403);
-    });
-
     it("STU-06: auxiliar_contable IMPORT → 403", async () => {
       const resp = await importStudents(tokenAuxiliar);
-      expect(resp.status).toBe(403);
-    });
-
-    it("STU-07: asistente POST create → 403 (tiene READ+UPDATE, no CREATE)", async () => {
-      const resp = await postStudent(tokenAsistente);
       expect(resp.status).toBe(403);
     });
 
     it("STU-08: asistente IMPORT → 403 (tiene READ+UPDATE, no IMPORT)", async () => {
       const resp = await importStudents(tokenAsistente);
       expect(resp.status).toBe(403);
+    });
+
+  });
+
+  // ────────────────────────────────────────────────────────────────────────────
+  describe("ALTA Y EDICIÓN RETIRADAS — EduPay solo consulta alumnos (410 para cualquier rol)", () => {
+
+    const roles = () => [
+      ["administrador_campus", tokenAdmin], ["admisiones", tokenAdmisiones], ["asistente", tokenAsistente],
+      ["contador_general", tokenContador], ["auxiliar_contable", tokenAuxiliar],
+    ] as const;
+
+    it("STU-01: POST create → 410 para todos los roles, DB sin cambio", async () => {
+      const before = await countStudents();
+      for (const [rol, token] of roles()) {
+        const resp = await postStudent(token);
+        expect(resp.status, `${rol}: got ${resp.status}`).toBe(410);
+      }
+      expect(await countStudents()).toBe(before);
+    });
+
+    it("STU-02: PATCH update → 410 para todos los roles, DB sin cambio", async () => {
+      const before = await pool.query(`SELECT grupo FROM students WHERE id = $1`, [baseStudentId]);
+      for (const [rol, token] of roles()) {
+        const resp = await patchStudent(token, baseStudentId, { grupo: "Z" });
+        expect(resp.status, `${rol}: got ${resp.status}`).toBe(410);
+      }
+      const after = await pool.query(`SELECT grupo FROM students WHERE id = $1`, [baseStudentId]);
+      expect(after.rows[0].grupo).toBe(before.rows[0].grupo);
+    });
+
+    it("STU-03A: PATCH con campos fuera de la lista (campus_id, tenant_id, role) tampoco modifica nada", async () => {
+      const before = await pool.query(`SELECT campus_id, tenant_id, grupo FROM students WHERE id = $1`, [baseStudentId]);
+      const resp = await patchStudent(tokenAdmin, baseStudentId, { campus_id: 999999, tenant_id: 999999, role: "administrador_general" } as any);
+      expect(resp.status).toBe(410);
+      const after = await pool.query(`SELECT campus_id, tenant_id, grupo FROM students WHERE id = $1`, [baseStudentId]);
+      expect(after.rows[0]).toEqual(before.rows[0]);
     });
 
   });
@@ -269,54 +255,6 @@ describe("STU — Guard MODULES.STUDENTS en endpoints de alumnos", () => {
       expect(resp.status).toBe(200);
     });
 
-    it("STU-11: administrador_campus POST create → 201, alumno existe en DB", async () => {
-      const before = await countStudents();
-      const resp   = await postStudent(tokenAdmin);
-      expect(resp.status, `got ${resp.status}: ${await resp.clone().text()}`).toBe(201);
-      const body = await resp.json();
-      createdByAdminId = body.id;
-      // Verificación DB: alumno realmente creado
-      expect(await countStudents()).toBe(before + 1);
-      const row = await pool.query(
-        `SELECT tenant_id FROM students WHERE id = $1`, [createdByAdminId]
-      );
-      expect(Number(row.rows[0].tenant_id)).toBe(tenantId);
-    });
-
-    it("STU-12: administrador_campus PATCH update → 200, cambio refleja en DB", async () => {
-      const resp = await patchStudent(tokenAdmin, baseStudentId, { grupo: "C" });
-      expect(resp.status, `got ${resp.status}: ${await resp.clone().text()}`).toBe(200);
-      const row = await pool.query(
-        `SELECT grupo FROM students WHERE id = $1`, [baseStudentId]
-      );
-      expect(row.rows[0].grupo).toBe("C");
-    });
-
-    it("STU-12A: PATCH rechaza explícitamente campos fuera del schema estricto", async () => {
-      const before = await pool.query(
-        `SELECT campus_id, tenant_id, grupo FROM students WHERE id = $1`,
-        [baseStudentId]
-      );
-
-      const resp = await patchStudent(tokenAdmin, baseStudentId, {
-        campus_id: 999999,
-        tenant_id: 999999,
-        role: "administrador_general",
-      });
-      const body = await resp.json();
-
-      expect(resp.status, `got ${resp.status}: ${JSON.stringify(body)}`).toBe(400);
-      expect(body.message).toMatch(/campus_id/);
-      expect(body.message).toMatch(/tenant_id/);
-      expect(body.message).toMatch(/role/);
-
-      const after = await pool.query(
-        `SELECT campus_id, tenant_id, grupo FROM students WHERE id = $1`,
-        [baseStudentId]
-      );
-      expect(after.rows[0]).toEqual(before.rows[0]);
-    });
-
     it("STU-13: administrador_campus IMPORT con CSV → NO 403 (guard pasa, resultado variable)", async () => {
       const resp = await importStudents(tokenAdmin, true);
       const status = resp.status;
@@ -329,24 +267,6 @@ describe("STU — Guard MODULES.STUDENTS en endpoints de alumnos", () => {
       expect(resp.status).toBe(200);
     });
 
-    it("STU-15: admisiones POST create → 201, alumno existe en DB", async () => {
-      const before = await countStudents();
-      const resp   = await postStudent(tokenAdmisiones);
-      expect(resp.status, `got ${resp.status}: ${await resp.clone().text()}`).toBe(201);
-      const body = await resp.json();
-      createdByAdmisionesId = body.id;
-      expect(await countStudents()).toBe(before + 1);
-      const row = await pool.query(
-        `SELECT id FROM students WHERE id = $1`, [createdByAdmisionesId]
-      );
-      expect(row.rows[0]).toBeDefined();
-    });
-
-    it("STU-16: admisiones PATCH update → 200", async () => {
-      const resp = await patchStudent(tokenAdmisiones, baseStudentId, { grupo: "D" });
-      expect(resp.status, `got ${resp.status}: ${await resp.clone().text()}`).toBe(200);
-    });
-
     it("STU-17: admisiones IMPORT → NO 403 (tiene STUDENTS.IMPORT)", async () => {
       const resp = await importStudents(tokenAdmisiones, true);
       expect(resp.status).not.toBe(403);
@@ -355,11 +275,6 @@ describe("STU — Guard MODULES.STUDENTS en endpoints de alumnos", () => {
     it("STU-18: asistente GET /api/students → 200 (tiene READ)", async () => {
       const resp = await getStudents(tokenAsistente);
       expect(resp.status).toBe(200);
-    });
-
-    it("STU-19: asistente PATCH update → 200 (tiene UPDATE — secretaría corrige datos)", async () => {
-      const resp = await patchStudent(tokenAsistente, baseStudentId, { grupo: "E" });
-      expect(resp.status, `got ${resp.status}: ${await resp.clone().text()}`).toBe(200);
     });
 
     it("STU-20: auxiliar_contable GET /api/students → 200 (tiene READ)", async () => {
@@ -377,22 +292,12 @@ describe("STU — Guard MODULES.STUDENTS en endpoints de alumnos", () => {
   // ────────────────────────────────────────────────────────────────────────────
   describe("REPRODUCCIÓN CERRADA — antes era 2xx/500, ahora es 403", () => {
 
-    it("STU-22: contador_general POST → 403 (era 500 sin guard — handler alcanzado sin permiso)", async () => {
-      const resp = await postStudent(tokenContador);
-      expect(resp.status).toBe(403);
-    });
-
     it("STU-23: contador_general IMPORT sin archivo → 403 (era 400 — handler alcanzado sin permiso)", async () => {
       const resp = await importStudents(tokenContador);
       expect(resp.status).toBe(403);
       const body = await resp.json();
       // El guard dispara antes del check de archivo
       expect(body.message).not.toContain("No se proporcionó archivo");
-    });
-
-    it("STU-24: auxiliar_contable PATCH → 403 (era 200/sin guard)", async () => {
-      const resp = await patchStudent(tokenAuxiliar, baseStudentId);
-      expect(resp.status).toBe(403);
     });
 
   });

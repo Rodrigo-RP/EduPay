@@ -16,6 +16,7 @@ import jwt from "../test-support/session-jwt";
 import { pool, db } from "../db";
 import { payment_rules, students } from "../../shared/schema";
 import { eq } from "drizzle-orm";
+import { storage } from "../storage";
 
 import { JWT_SECRET } from "../routes/shared";
 const BASE        = "http://localhost:5000";
@@ -213,30 +214,24 @@ describe("HALLAZGO A — campus_id en reglas de pago", () => {
 // ─── HALLAZGO C ───────────────────────────────────────────────────────────────
 
 describe("HALLAZGO C — invalidación de caché de lista de estudiantes", () => {
-  it("alumno creado vía POST aparece inmediatamente en GET /api/admin/students", async () => {
+  it("alumno sincronizado (alta directa en base) aparece inmediatamente en GET /api/admin/students", async () => {
     const token      = makeToken(CAMPUS_REAL, TENANT_REAL);
     const uniqueName = `TestHallazgoC-${Date.now()}`;
 
-    // 1. Crear estudiante con campos reales que espera storage.createStudent
-    const { status: cs, body: created } = await apiPost(
-      "/api/admin/students",
-      {
-        nombres:           "TestHallazgoC",   // campo real en InsertStudent
-        apellido_paterno:  "Regresion",
-        apellido_materno:  "Fix",
-        nombre_completo:   uniqueName,        // NOT NULL — calculado pero puede venir explícito
-        nivel_educativo:   "Primaria",
-        grado:             "3",
-        grupo:             "A",
-        ciclo_escolar:     "2025-2026",
-        status:            "activo",
-      },
-      token,
-    );
-
-    expect([200, 201]).toContain(cs);
-    const newId: number | null = created.id ?? created.student?.id ?? null;
-    if (newId) createdStudentIds.push(newId);
+    // 1. EduPay ya no da de alta alumnos por HTTP (llegan del Dashboard por el puente): se inserta directo en la base.
+    const created = await storage.createStudent({
+      nombres:           uniqueName,
+      apellido_paterno:  "Regresion",
+      apellido_materno:  "Fix",
+      nivel_educativo:   "Primaria",
+      grado:             "3",
+      grupo:             "A",
+      status:            "activo",
+      campus_id:         CAMPUS_REAL,
+      tenant_id:         TENANT_REAL,
+    } as any);
+    const newId: number = created.id;
+    createdStudentIds.push(newId);
 
     // 2. Leer lista inmediatamente — simula React Query re-fetch tras
     //    invalidar la key correcta '/api/admin/students'

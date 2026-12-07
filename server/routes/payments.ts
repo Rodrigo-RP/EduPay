@@ -6,6 +6,7 @@ import { pool, db } from "../db";
 import { enqueueAuditLog } from "../audit-retry";
 import { createFamily, type TutorInput } from "../lib/family-service";
 import { normalizeGuardianEmail, normalizeGuardianMobile } from "../lib/guardian-contact";
+import { GuardianIdentityIndex, describeDuplicate } from "../lib/import-dedup";
 import { eq, and, gte, lt } from "drizzle-orm";
 import { storage } from "../storage";
 import { authenticateToken, requireAuth, authenticateGuardian, checkCampusTenant, upload, esmRequire, JWT_SECRET, hasPermissionForUser} from "./shared";
@@ -719,6 +720,10 @@ export function registerPaymentRoutes(app: Express): void {
             ?? "",
         ).trim();
 
+        // Serializa con la sincronización del puente (misma llave que firebase-bridge-sync) para que no se
+        // comprueben "no existe" al mismo tiempo y creen al mismo alumno dos veces.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`firebase-bridge:${tenantId}`]);
+
         // Adquirir ANTES del loop todas las llaves del archivo en un orden global.
         // Así dos archivos con las mismas filas en orden inverso nunca pueden
         // quedarse esperando mutuamente mientras conservan locks previos.
@@ -826,6 +831,27 @@ export function registerPaymentRoutes(app: Express): void {
         }
 
       } else if (category === 'estudiantes' && templateId === 'tutores') {
+        // Reimportar no duplica tutores: se omite la fila cuyo tutor ya existe en la escuela (ver import-dedup.ts)
+        // o que se repite dentro del archivo. Mismas llaves de bloqueo que family-service y que el puente.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`firebase-bridge:${tenantId}`]);
+        const guardianEmailKeys = new Set<string>();
+        for (const rawRow of jsonData as any[]) {
+          try {
+            const rawEmail = normalizeGuardianEmail(rawRow.email);
+            if (rawEmail) guardianEmailKeys.add(`${tenantId}:email:${rawEmail}`);
+          } catch { /* el correo inválido se reporta fila por fila más abajo */ }
+        }
+        for (const lockKey of Array.from(guardianEmailKeys).sort()) {
+          await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, [lockKey]);
+        }
+        const guardianIdentity = new GuardianIdentityIndex(
+          (await client.query(
+            `SELECT id, campus_id, nombre_completo, email, correo_institucional_familiar, celular
+               FROM guardians WHERE tenant_id = $1`,
+            [tenantId],
+          )).rows,
+        );
+
         for (let index = 0; index < jsonData.length; index++) {
           const tutorData = jsonData[index] as any;
 
@@ -845,15 +871,26 @@ export function registerPaymentRoutes(app: Express): void {
             continue;
           }
 
+          const tutorIdentity = { campus_id: campusId, nombre_completo: String(tutorData.nombre_completo), email, celular };
+          const duplicateGuardian = guardianIdentity.find(tutorIdentity);
+          if (duplicateGuardian) {
+            results.skipped++;
+            results.skipped_details.push(
+              `Fila ${index + 2}: ${tutorData.nombre_completo} omitido: ${describeDuplicate(duplicateGuardian, "tutor")}`,
+            );
+            continue;
+          }
+
           // ── INSERT (si falla → propaga → ROLLBACK)
           // ATENCIÓN — implementación inline deliberada (misma razón que students).
           // Si storage.createGuardian añade lógica nueva, replicar aquí.
           // El correo ausente se persiste como NULL en ambas columnas.
-          await client.query(
+          const insertedGuardian = await client.query(
             `INSERT INTO guardians
                (nombres, nombre_completo, email, correo_institucional_familiar, celular,
                 campus_id, tenant_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             RETURNING id`,
             [
               tutorData.nombre_completo || '',
               tutorData.nombre_completo || '',
@@ -864,6 +901,7 @@ export function registerPaymentRoutes(app: Express): void {
               tenantId,
             ],
           );
+          guardianIdentity.add(tutorIdentity, insertedGuardian.rows[0]?.id ?? null);
           results.successful++;
         }
 

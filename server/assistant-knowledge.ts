@@ -61,7 +61,7 @@ export const KNOWLEDGE_BASE: KnowledgeModule[] = [
   {
     route: "/estudiantes",
     label: "Estudiantes",
-    description: "Alta, baja, búsqueda y expediente de alumnos del campus.",
+    description: "Búsqueda, expediente y datos de los alumnos del campus. El alta de alumnos se hace en el Dashboard, no en EduPay.",
     keywords: [
       "alumno", "alumnos", "estudiante", "estudiantes", "inscribir", "inscripcion",
       "dar de alta", "registrar alumno", "nuevo alumno", "agregar alumno",

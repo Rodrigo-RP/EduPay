@@ -12,8 +12,9 @@ import { MODULES, ACTIONS } from "@shared/permissions";
 import { students, guardians, student_guardian, charges, payments, concepts, scholarships, invoices, institutional_info, institutional_credentials, payment_due_dates, payment_surcharge_rules } from "@shared/schema";
 import { insertInstitutionalInfoSchema } from "@shared/schema";
 import { getAcademicLevel } from "@shared/academic-levels";
-import { pickStudentCreateFields, STUDENT_PUBLIC_COLUMNS_SQL } from "../lib/student-input";
+import { STUDENT_PUBLIC_COLUMNS_SQL } from "../lib/student-input";
 import { csvToObjects } from "../lib/csv-parse";
+import { StudentIdentityIndex, describeDuplicate } from "../lib/import-dedup";
 import { OPEN_BALANCES_SQL, OVERDUE_SQL, portfolioTotalsSql } from "../lib/portfolio";
 import { splitStudentName } from "../lib/student-name";
 import { seedAdmissionsData } from "../seed-admissions-data";
@@ -22,27 +23,6 @@ import { z } from "zod/v4";
 import { integerWithExistingLimits } from "../../shared/zod-compat";
 import jwt from "jsonwebtoken";
 import { wsManager } from "../websocket-manager";
-
-/**
- * Campos que el usuario puede modificar directamente en un alumno.
- *
- * La política de campus/tenant se deriva exclusivamente del JWT y nunca del
- * body. `.strict()` hace que esa frontera sea explícita: cualquier campo nuevo
- * o sensible enviado por el cliente debe agregarse aquí de forma deliberada.
- */
-export const updateStudentSchema = z.object({
-  nombres: z.string().max(255).nullable().optional(),
-  apellido_paterno: z.string().max(255).nullable().optional(),
-  apellido_materno: z.string().max(255).nullable().optional(),
-  curp: z.string().max(18).nullable().optional(),
-  fecha_nacimiento: z.string().max(10).nullable().optional(),
-  correo_institucional: z.string().max(255).nullable().optional(),
-  nivel_escolar: z.string().max(100).nullable().optional(),
-  grado: z.string().max(50).nullable().optional(),
-  grupo: z.string().max(50).nullable().optional(),
-  turno: z.string().max(50).nullable().optional(),
-  status: z.string().max(50).nullable().optional(),
-}).strict();
 
 const scholarshipCriterionSchema = z.object({
   criterio: z.string().trim().min(1).max(100),
@@ -697,141 +677,15 @@ export function registerAdminRoutes(app: Express): void {
   // Agrega filtros ciclo/nivel/estado/fecha_desde/fecha_hasta,
   // ADMISSIONS.READ guard, y POST /api/reportes/admisiones/exportar.
 
-  // Create new student
-  app.post("/api/admin/students", authenticateToken, async (req, res) => {
-    try {
-      const user = (req as any).user;
-      if (!hasPermissionForUser(user, MODULES.STUDENTS, ACTIONS.CREATE)) {
-        return res.status(403).json({ message: "Sin permisos para crear alumnos" });
-      }
-      // Q-20: lista blanca de columnas; id, username y password_hash del cuerpo se descartan.
-      const studentData: any = pickStudentCreateFields(req.body);
-
-      // Q-19: CURP con formato oficial y status del catálogo (antes se aceptaba "XXX" o un status inventado).
-      if (studentData.curp !== undefined && studentData.curp !== null && String(studentData.curp).trim() !== "") {
-        const { validarCurp, normalizarCurp } = await import("../lib/validators");
-        const curpNorm = normalizarCurp(String(studentData.curp));
-        if (!validarCurp(curpNorm)) {
-          return res.status(400).json({ message: `CURP inválida: "${curpNorm}". Verifique el formato oficial de 18 caracteres.` });
-        }
-        studentData.curp = curpNorm;
-      } else if (studentData.curp !== undefined) {
-        studentData.curp = null;
-      }
-      if (studentData.status !== undefined) {
-        const status = String(studentData.status).trim().toLowerCase();
-        if (!["activo", "baja", "suspendido", "egresado"].includes(status)) {
-          return res.status(400).json({ message: "El status debe ser activo, baja, suspendido o egresado" });
-        }
-        studentData.status = status;
-      }
-
-      // campus_id y tenant_id SIEMPRE se derivan del JWT, nunca del body del request
-      studentData.campus_id = user.campus_id;
-      studentData.tenant_id = user.tenant_id;
-      
-      const student = await storage.createStudent(studentData);
-      
-      // Notify real-time update
-      wsManager.notifyStudentUpdate(student, 'create', {
-        campus_id: studentData.campus_id || user.campus_id,
-        tenant_id: user.tenant_id,
-        created_by: user.id
-      });
-      
-      res.status(201).json(student);
-    } catch (error: any) {
-      res.status(500).json({ message: "Error creating student" });
-    }
+  // El alta de alumnos ya no se hace en EduPay: los datos viven en el Dashboard y llegan por el puente.
+  // Se deja la ruta respondiendo 410 para que un cliente viejo reciba un mensaje claro en lugar de un 404 mudo.
+  app.post("/api/admin/students", authenticateToken, (_req, res) => {
+    res.status(410).json({ message: "Los alumnos se dan de alta en el Dashboard; EduPay solo los consulta." });
   });
 
-  /**
-   * PATCH /api/admin/students/:studentId
-   * Actualiza los datos propios del alumno (no tutores).
-   */
-  app.patch("/api/admin/students/:studentId", authenticateToken, async (req: any, res) => {
-    try {
-      if (!hasPermissionForUser(req.user, MODULES.STUDENTS, ACTIONS.UPDATE)) {
-        return res.status(403).json({ message: "Sin permisos para editar alumnos" });
-      }
-      const studentId = parseInt(req.params.studentId);
-      const campusId  = req.user?.campus_id;
-      const tenantId  = req.user?.tenant_id;
-
-      // Verificar que el alumno pertenece al campus del token
-      const student = await getStudentInCurrentScope(studentId, req.user);
-      if (!student) {
-        return res.status(403).json({ message: "Alumno no encontrado en tu campus" });
-      }
-
-      const parsedBody = updateStudentSchema.safeParse(req.body);
-      if (!parsedBody.success) {
-        const unknownFields = parsedBody.error.issues
-          .filter((issue) => issue.code === "unrecognized_keys")
-          .flatMap((issue) => issue.code === "unrecognized_keys" ? issue.keys : []);
-        const message = unknownFields.length > 0
-          ? `Campos no permitidos: ${unknownFields.join(", ")}`
-          : "Datos inválidos para actualizar el alumno";
-
-        return res.status(400).json({
-          message,
-          errors: parsedBody.error.flatten(),
-        });
-      }
-
-      const {
-        nombres, apellido_paterno, apellido_materno, curp,
-        fecha_nacimiento, correo_institucional,
-        nivel_escolar, grado, grupo, turno, status,
-      } = parsedBody.data;
-
-      // Validar CURP si viene en el body (edición individual — error bloqueante)
-      if (curp) {
-        const { validarCurp, normalizarCurp } = await import("../lib/validators");
-        const curpNorm = normalizarCurp(curp);
-        if (!validarCurp(curpNorm)) {
-          return res.status(400).json({ message: `CURP inválida: "${curpNorm}". Verifique el formato oficial SAT de 18 caracteres.` });
-        }
-      }
-
-      await pool.query(
-        `UPDATE students SET
-           nombres = COALESCE($1, nombres),
-           apellido_paterno = COALESCE($2, apellido_paterno),
-           apellido_materno = COALESCE($3, apellido_materno),
-           curp = COALESCE($4, curp),
-           fecha_nacimiento = COALESCE($5, fecha_nacimiento),
-           correo_institucional = COALESCE($6, correo_institucional),
-           nivel_escolar = COALESCE($7, nivel_escolar),
-           grado = COALESCE($8, grado),
-           grupo = COALESCE($9, grupo),
-           turno = COALESCE($10, turno),
-           status = COALESCE($11, status),
-           nombre_completo = CASE WHEN $14::boolean
-             THEN btrim(regexp_replace(concat_ws(' ', COALESCE($1, nombres), COALESCE($2, apellido_paterno), COALESCE($3, apellido_materno)), '\\s+', ' ', 'g'))
-             ELSE nombre_completo END,
-           updated_at = NOW()
-         WHERE id = $12 AND campus_id = $13`,
-        [
-          nombres || null, apellido_paterno || null, apellido_materno || null,
-          curp || null, fecha_nacimiento || null, correo_institucional || null,
-          nivel_escolar || null, grado || null, grupo || null, turno || null,
-          status || null,
-          studentId, campusId,
-          // Q-12: si cambia el nombre o un apellido, el nombre completo se recompone.
-          Boolean(nombres || apellido_paterno || apellido_materno),
-        ]
-      );
-
-      const updated = await pool.query(
-        `SELECT ${STUDENT_PUBLIC_COLUMNS_SQL} FROM students WHERE id = $1`,
-        [studentId]
-      );
-      res.json(updated.rows[0]);
-    } catch (error: any) {
-      console.error("Error updating student:", error);
-      res.status(500).json({ message: "Error al actualizar alumno" });
-    }
+  // La edición de alumnos ya no se hace en EduPay: los datos viven en el Dashboard y llegan por el puente.
+  app.patch("/api/admin/students/:studentId", authenticateToken, (_req, res) => {
+    res.status(410).json({ message: "Los alumnos se editan en el Dashboard; EduPay solo los consulta." });
   });
 
   /**
@@ -987,7 +841,7 @@ export function registerAdminRoutes(app: Express): void {
             }
           }
 
-          studentsToCreate.push(studentData);
+          studentsToCreate.push({ ...studentData, rowNum });
         } catch (error) {
           errors.push(`Fila ${rowNum}: Error procesando datos`);
         }
@@ -1026,27 +880,33 @@ export function registerAdminRoutes(app: Express): void {
       const createdStudents: any[] = [];
       const creationErrors: string[] = [];
       let skippedDuplicates = 0;
+      const skippedDetails: string[] = [];
 
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+
+        // Sin migraciones: serializa esta importación con la sincronización del puente (misma llave) y con otra
+        // importación de la misma escuela, para que dos procesos no comprueben "no existe" al mismo tiempo.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`firebase-bridge:${user.tenant_id}`]);
+        const identity = new StudentIdentityIndex(
+          (await client.query(
+            `SELECT id, campus_id, nombre_completo, curp FROM students WHERE tenant_id = $1`,
+            [user.tenant_id],
+          )).rows,
+        );
 
         for (let i = 0; i < studentsToCreate.length; i++) {
           const studentData = studentsToCreate[i];
           const sp = `sp_stu_${i}`;
           await client.query(`SAVEPOINT ${sp}`);
           try {
-            // Q-21: reimportar el mismo archivo no duplica: se omite al alumno que ya existe en el campus
-            // (mismo nombre completo sin distinguir mayúsculas, o misma CURP).
-            const existing = await client.query(
-              `SELECT 1 FROM students
-                WHERE tenant_id = $1 AND campus_id = $2
-                  AND (lower(btrim(nombre_completo)) = lower($3) OR ($4::text IS NOT NULL AND curp = $4))
-                LIMIT 1`,
-              [studentData.tenant_id, studentData.campus_id, studentData.nombre_completo, studentData.curp || null],
-            );
-            if (existing.rows.length) {
+            // Reimportar no duplica: se omite al alumno que ya existe (misma CURP en la escuela, o mismo nombre
+            // en el campus sin distinguir mayúsculas, acentos ni espacios), incluso si se repite dentro del archivo.
+            const duplicate = identity.find(studentData);
+            if (duplicate) {
               skippedDuplicates++;
+              skippedDetails.push(`Fila ${studentData.rowNum}: ${studentData.nombre_completo} omitido: ${describeDuplicate(duplicate, "alumno")}`);
               await client.query(`RELEASE SAVEPOINT ${sp}`);
               continue;
             }
@@ -1070,6 +930,7 @@ export function registerAdminRoutes(app: Express): void {
               ],
             );
             createdStudents.push(result.rows[0]);
+            identity.add(studentData, result.rows[0].id);
             await client.query(`RELEASE SAVEPOINT ${sp}`);
           } catch (rowErr: any) {
             await client.query(`ROLLBACK TO SAVEPOINT ${sp}`);
@@ -1088,6 +949,7 @@ export function registerAdminRoutes(app: Express): void {
             total_processed: jsonData.length,
             successful: createdStudents.length,
             skipped_duplicates: skippedDuplicates,
+            skipped_details: skippedDetails,
             errors: [...errors, ...creationErrors],
             created_students: [],
           });
@@ -1114,6 +976,7 @@ export function registerAdminRoutes(app: Express): void {
           metadata: {
             total:      jsonData.length,
             successful: createdStudents.length,
+            skipped_duplicates: skippedDuplicates,
             failed:     creationErrors.length,
             validation_errors: errors.length,
           },
@@ -1146,6 +1009,8 @@ export function registerAdminRoutes(app: Express): void {
         message: `Importación completada`,
         total_processed: jsonData.length,
         successful: createdStudents.length,
+        skipped_duplicates: skippedDuplicates,
+        skipped_details: skippedDetails,
         errors: [...errors, ...creationErrors],
         created_students: createdStudents,
       });

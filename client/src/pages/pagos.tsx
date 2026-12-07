@@ -16,6 +16,7 @@ import { hasPermission, MODULES, ACTIONS, type UserRole } from "@shared/permissi
 import { useAuth } from "@/hooks/use-auth";
 import { useInstitution } from "@/hooks/use-institution";
 import { apiRequest } from "@/lib/queryClient";
+import { canViewPaymentConcept, canViewPaymentStatus, paymentStatusClass, paymentStatusLabel } from "@/lib/payment-visibility";
 
 type ManualPaymentOptions = {
   students: Array<{
@@ -167,67 +168,9 @@ export default function Pagos() {
     );
   }
   
-  // Definir qué conceptos puede ver cada rol
-  const canViewConcept = (conceptName: string) => {
-    switch (userRole) {
-      case 'super_admin':
-      case 'admin':
-        return true; // Puede ver todos los conceptos
-      
-      case 'admisiones':
-        // Solo puede ver pagos relacionados con inscripciones (NO becas)
-        const isInscripcion = conceptName.toLowerCase().includes('inscripción') ||
-                            conceptName.toLowerCase().includes('inscripcion');
-        return isInscripcion;
-      
-      case 'caja':
-        // Solo puede ver pagos operativos (no inscripciones)
-        return conceptName.toLowerCase().includes('colegiatura') ||
-               conceptName.toLowerCase().includes('mensualidad') ||
-               conceptName.toLowerCase().includes('recargo') ||
-               conceptName.toLowerCase().includes('multa') ||
-               conceptName.toLowerCase().includes('seguro') ||
-               conceptName.toLowerCase().includes('transporte') ||
-               conceptName.toLowerCase().includes('cafetería') ||
-               conceptName.toLowerCase().includes('cafeteria') ||
-               conceptName.toLowerCase().includes('papelería') ||
-               conceptName.toLowerCase().includes('papeleria');
-      
-      case 'contador':
-        // Solo puede ver pagos completados para reportes
-        return true;
-      
-      case 'asistente':
-        // Solo puede ver inscripciones
-        return conceptName.toLowerCase().includes('inscripción') ||
-               conceptName.toLowerCase().includes('inscripcion');
-      
-      default:
-        return false;
-    }
-  };
-  
-  // Filtrar estados según el rol
-  const canViewStatus = (status: string) => {
-    switch (userRole) {
-      case 'super_admin':
-      case 'admin':
-      case 'caja':
-        return true; // Puede ver todos los estados
-      
-      case 'admisiones':
-        return status === 'completado' || status === 'pendiente';
-      
-      case 'contador':
-        return status === 'completado'; // Solo pagos completados
-      
-      case 'asistente':
-        return status === 'completado' || status === 'pendiente';
-      
-      default:
-        return status === 'completado';
-    }
-  };
+  // La visibilidad por rol vive en lib/payment-visibility (el servidor ya filtra por escuela y permiso)
+  const canViewConcept = (conceptName: string) => canViewPaymentConcept(userRole, conceptName);
+  const canViewStatus = (status: string) => canViewPaymentStatus(userRole, status);
 
   // Datos estáticos para gráficos tipo pastel
   const paymentMethodData = [
@@ -314,19 +257,11 @@ export default function Pagos() {
     );
   };
 
-  const getEstadoBadge = (estado: string) => {
-    const config = {
-      completado: "bg-green-100 text-green-800",
-      pendiente: "bg-yellow-100 text-yellow-800", 
-      fallido: "bg-red-100 text-red-800"
-    };
-    
-    return (
-      <Badge className={config[estado as keyof typeof config] || config.pendiente}>
-        {estado === 'completado' ? 'Completado' : estado === 'pendiente' ? 'Pendiente' : 'Fallido'}
-      </Badge>
-    );
-  };
+  const getEstadoBadge = (estado: string) => (
+    <Badge className={paymentStatusClass(estado)}>
+      {paymentStatusLabel(estado)}
+    </Badge>
+  );
 
   const handleVerDetalles = (pago: any) => {
     setSelectedPayment(pago);
@@ -1311,7 +1246,7 @@ export default function Pagos() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Todos</SelectItem>
-                    <SelectItem value="completado">Completados</SelectItem>
+                    <SelectItem value="exitoso">Exitosos</SelectItem>
                     <SelectItem value="pendiente">Pendientes</SelectItem>
                     <SelectItem value="fallido">Fallidos</SelectItem>
                   </SelectContent>
@@ -1360,17 +1295,13 @@ export default function Pagos() {
               </div>
 
               {/* Mensaje informativo de filtrado por rol */}
-              {userRole !== 'admin' && userRole !== 'super_admin' && (
+              {(userRole === 'admisiones' || userRole === 'asistente') && (
                 <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
                   <div className="flex items-center gap-2 text-blue-700">
                     <Info className="h-4 w-4" />
                     <span className="text-sm font-medium">
                       Mostrando solo pagos relevantes para {
-                        userRole === 'admisiones' ? 'Admisiones (inscripciones únicamente)' : 
-                        userRole === 'caja' ? 'Caja (colegiaturas, recargos, seguros)' : 
-                        userRole === 'contador' ? 'Contador (solo pagos completados)' : 
-                        userRole === 'asistente' ? 'Asistente (inscripciones únicamente)' : 
-                        'tu rol'
+                        userRole === 'admisiones' ? 'Admisiones (inscripciones únicamente)' : 'Asistente (inscripciones únicamente)'
                       }
                     </span>
                   </div>
@@ -1382,7 +1313,7 @@ export default function Pagos() {
                   <div className="text-center py-8 text-slate-500">
                     <Receipt className="h-12 w-12 mx-auto mb-3 opacity-50" />
                     <p>No se encontraron pagos con los filtros aplicados</p>
-                    {userRole !== 'admin' && userRole !== 'super_admin' && (
+                    {(userRole === 'admisiones' || userRole === 'asistente') && (
                       <p className="mt-2 text-sm text-blue-600">
                         Recuerda que solo ves pagos relevantes para tu rol
                       </p>

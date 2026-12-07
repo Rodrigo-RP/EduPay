@@ -342,7 +342,7 @@ export function registerSystemRoutes(app: Express): void {
       ]);
 
       // Calcular métricas financieras
-      const completedPayments = payments.filter((p: any) => p.estado === 'completado');
+      const completedPayments = payments.filter((p: any) => p.estado === 'exitoso');
       const totalIncome = completedPayments.reduce((sum: number, p: any) => sum + p.monto_centavos, 0);
       
       // P8: pendiente, vencido y alumnos con saldo salen de la cartera única (saldo neto de cargos abiertos, parciales incluidos).

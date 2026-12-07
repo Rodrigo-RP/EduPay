@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { searchResultHref } from "@/lib/search-links";
 import { Search, User, Users, CreditCard, FileText, X, Loader2 } from "lucide-react";
 
 interface SearchResult {
@@ -56,11 +57,11 @@ export default function GlobalSearch() {
   const allResults: AnyResult[] = [
     ...(data?.alumnos ?? []).map(a => ({
       id: a.id, label: a.label, sublabel: a.sublabel, tipo: "alumno",
-      href: `/estudiantes?id=${a.id}`,
+      href: searchResultHref("alumno", a.id),
     })),
     ...(data?.tutores ?? []).map(g => ({
       id: g.id, label: g.label, sublabel: g.sublabel, tipo: "tutor",
-      href: `/familias?guardian=${g.id}`,
+      href: searchResultHref("tutor", g.id),
     })),
     ...(data?.pagos ?? []).map(p => ({
       id: p.id, label: p.label, sublabel: p.sublabel, tipo: "pago",
@@ -203,11 +204,7 @@ export default function GlobalSearch() {
                     {(groupItems as any[]).map(item => {
                       const currentIdx = globalIdx++;
                       const isFocusedItem = focused === currentIdx;
-                      const href =
-                        group.key === "alumno" ? `/estudiantes?id=${item.id}` :
-                        group.key === "tutor"  ? `/familias?guardian=${item.id}` :
-                        group.key === "pago"   ? `/pagos?id=${item.id}` :
-                                                 `/cargos?id=${item.id}`;
+                      const href = searchResultHref(group.key, item.id);
                       return (
                         <button
                           key={item.id}

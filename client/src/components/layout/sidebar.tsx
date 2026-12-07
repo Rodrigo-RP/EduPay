@@ -42,7 +42,7 @@ export default function Sidebar() {
     { 
       icon: "fas fa-chart-line", 
       label: "Dashboard", 
-      href: "/admin", 
+      href: "/", 
       active: location === "/" || location === "/admin",
       category: "principal",
       module: MODULES.DASHBOARD,
@@ -287,7 +287,7 @@ export default function Sidebar() {
       href: "/reporte-consejo",
       active: location === "/reporte-consejo",
       category: "contador",
-      module: MODULES.REPORTS,
+      module: MODULES.FINANCIAL,
       action: ACTIONS.READ
     },
     {
@@ -308,6 +308,7 @@ export default function Sidebar() {
     
     // Elementos específicos para admisiones con etiquetas personalizadas
     const admisionesItems = [
+      '/', // Dashboard: su inicio es DashboardAdmisiones
       '/estudiantes',
       '/familias',
       '/pagos', // Solo para inscripciones
@@ -541,6 +542,38 @@ export default function Sidebar() {
               })}
             </div>
           </div>
+
+          {/* Sección Contabilidad y riesgo (antes estas entradas existían pero ningún bloque las dibujaba) */}
+          {menuItems.some(item => item.category === "contador") && (
+            <div>
+              <h3 className={`px-3 text-xs font-semibold uppercase tracking-wider ${getSectionColors("contador").titleColor}`}>
+                <i className="fas fa-calculator mr-2"></i>Contabilidad y riesgo
+              </h3>
+              <div className="mt-2 space-y-1">
+                {menuItems.filter(item => item.category === "contador").map((item, index) => {
+                  const colors = getSectionColors("contador");
+                  return (
+                    <a
+                      key={index}
+                      href={item.href}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setLocation(item.href);
+                      }}
+                      className={`group flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors cursor-pointer border-l-4 ${
+                        item.active
+                          ? `${colors.activeBackground} ${colors.activeText} ${colors.borderColor}`
+                          : `text-slate-600 hover:bg-slate-50 hover:text-slate-900 border-l-transparent ${colors.hoverBackground}`
+                      }`}
+                    >
+                      <i className={`${item.icon} mr-3 text-sm`}></i>
+                      {item.label}
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Sección Administrativa */}
           <div>

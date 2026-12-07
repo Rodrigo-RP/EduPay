@@ -3,7 +3,6 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -11,9 +10,9 @@ import { z } from "zod/v4";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { User, Mail, Phone, Lock, Camera, Save, X, Upload, Eye, EyeOff, Building2, Calendar, Shield, Plus, Edit, Trash2, Bell, Smartphone, CheckCircle, AlertCircle, QrCode } from "lucide-react";
+import { User, Mail, Phone, Lock, Camera, Save, X, Eye, EyeOff, Building2, Calendar, Shield, Plus, Edit, Trash2, Bell, Smartphone, CheckCircle, AlertCircle, QrCode } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
@@ -65,7 +64,6 @@ export default function Profile() {
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [showCredentialPassword, setShowCredentialPassword] = useState<{[key: number]: boolean}>({});
   const [isCredentialDialogOpen, setIsCredentialDialogOpen] = useState(false);
   const [editingCredential, setEditingCredential] = useState<any>(null);
   const [isInfoDialogOpen, setIsInfoDialogOpen] = useState(false);
@@ -85,7 +83,7 @@ export default function Profile() {
   
   // Only show institutional tab for admin users (not guardians)
   const canViewInstitutional = !isGuardian && (
-    ['admin', 'super_admin', 'administrador_general', 'administrador_campus'].includes(user?.role ?? '')
+    ['super_admin', 'administrador_general', 'administrador_campus'].includes(user?.role ?? '')
   );
 
   // Fetch current profile data

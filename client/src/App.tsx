@@ -13,12 +13,10 @@ import LoginGate from "@/components/login-gate";
 import { EMERGENCY_PATH } from "@/lib/sso-only";
 import Header from "@/components/layout/header";
 import Sidebar from "@/components/layout/sidebar";
-import ParentPortal from "@/pages/parent-portal";
 import AdminDashboard from "@/pages/admin-dashboard";
 import Login from "@/pages/login";
 import GuardianLogin from "@/pages/guardian-login";
 import SsoCallback from "@/pages/sso-callback";
-import Checkout from "@/pages/checkout";
 import NotFound from "@/pages/not-found";
 import ConfiguracionInicial from "@/pages/configuracion-inicial";
 import EmisionCargos from "@/pages/emision-cargos";
@@ -31,7 +29,6 @@ import UsuariosUnificado from "@/pages/usuarios-unificado";
 import Cargos from "@/pages/cargos";
 import Pagos from "@/pages/pagos";
 import CuentasPorCobrar from "@/pages/cuentas-por-cobrar";
-import CuentasPorCobrarStandalone from "@/pages/cuentas-por-cobrar-standalone";
 import CatalogoProductos from "@/pages/catalogo-productos";
 import Becas from "@/pages/becas";
 import Notificaciones from "@/pages/notificaciones";
@@ -123,8 +120,11 @@ function AuthenticatedRoutes() {
               <Route path="/caja-conciliacion" component={CajaConciliacion} />
               <Route path="/fiscal-contable" component={FiscalContable} />
               <Route path="/perfil" component={Profile} />
+              <Route path="/profile" component={Profile} />
               <Route path="/historial" component={Historial} />
               <Route path="/centro-comandos" component={CentroComandos} />
+              <Route path="/comandos-contador" component={CentroComandos} />
+              <Route path="/configuracion-pagos-completa" component={ConfiguracionPagosCompleta} />
               <Route path="/semaforo-riesgo" component={SemaforoRiesgo} />
               <Route path="/planes-pago" component={PlanesPago} />
               <Route path="/calendario-financiero" component={CalendarioFinanciero} />
@@ -174,7 +174,6 @@ function AuthenticatedRoutes() {
               <Route path="/cargos" component={Cargos} />
               <Route path="/pagos" component={Pagos} />
               <Route path="/cuentas-por-cobrar" component={CuentasPorCobrar} />
-              <Route path="/cuentas-standalone" component={CuentasPorCobrarStandalone} />
               <Route path="/catalogo-productos" component={CatalogoProductos} />
               <Route path="/becas" component={Becas} />
               <Route path="/notificaciones" component={Notificaciones} />
@@ -214,9 +213,6 @@ function AuthenticatedRoutes() {
   );
 }
 
-function StandaloneReceivables() {
-  return <DataReadBoundary><CuentasPorCobrarStandalone /></DataReadBoundary>;
-}
 
 function App() {
   return (
@@ -230,7 +226,6 @@ function App() {
                   <Switch>
                     <Route path="/sso" component={SsoCallback} />
                     <Route path="/acceso-padres" component={GuardianLogin} />
-                    <Route path="/cuentas-standalone" component={StandaloneReceivables} />
                     <Route path="/demo-setup" component={DemoSetup} />
                     <Route path="/pagar/:token" component={MagicLinkRedirect} />
                     <Route component={AuthenticatedRoutes} />

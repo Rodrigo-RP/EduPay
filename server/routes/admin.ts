@@ -1,4 +1,5 @@
 import { SCHOOL_TODAY_SQL, schoolDate } from "@shared/school-date";
+import { COBRADO_SQL, FECHA_PAGO_SQL, tasaCobro } from "../lib/cifras";
 import { chargeBalance } from "../../shared/charge-balance";
 import type { Express } from "express";
 import { pool, db } from "../db";
@@ -174,6 +175,8 @@ export function registerAdminRoutes(app: Express): void {
         pendingCharges: pendingCharges.map(charge => ({
           ...charge,
           total_amount_centavos: chargePending(charge),
+          // Vencido con la fecha escolar del servidor (mismo criterio que la cartera), no con el reloj del navegador.
+          vencido: String(charge.fecha_vencimiento).slice(0, 10) < schoolDate(),
         })),
         totalPendingBalance: totalPending / 100, // Convert to pesos
         saldo_a_favor_centavos: Number(creditBalance.rows[0].available),
@@ -242,11 +245,20 @@ export function registerAdminRoutes(app: Express): void {
       // ── 1. Semáforo del ciclo ───────────────────────────────────────────────
       const cicloRes = await pool.query(`
         SELECT
-          COALESCE(SUM(c.monto_base_centavos), 0)                                                          AS facturado,
-          COALESCE(SUM(CASE WHEN c.estado = 'pagado'                 THEN c.monto_base_centavos END), 0)   AS cobrado
+          COALESCE(SUM(c.monto_base_centavos), 0)                                                          AS facturado
         FROM charges c
         JOIN students s ON c.student_id = s.id
         WHERE s.campus_id = $1 AND c.ciclo_escolar = $${baseParams.length + 1} ${nivelClause}
+      `, [...baseParams, ciclo]);
+
+      // Cobrado (decisión del 07-dic-2026): pagos exitosos aplicados a cargos del ciclo, no cargos en estado 'pagado'.
+      const cobradoCicloRes = await pool.query(`
+        SELECT COALESCE(SUM(p.monto_centavos), 0) AS cobrado
+        FROM payments p
+        JOIN charges c ON c.id = p.charge_id
+        JOIN students s ON s.id = c.student_id
+        WHERE s.campus_id = $1 AND c.ciclo_escolar = $${baseParams.length + 1} ${nivelClause}
+          AND ${COBRADO_SQL("p")}
       `, [...baseParams, ciclo]);
 
       // P8: por cobrar, vencido y alumnos con adeudo salen de la cartera única (saldo neto de cargos abiertos, parciales incluidos),
@@ -262,15 +274,14 @@ export function registerAdminRoutes(app: Express): void {
 
       const cr            = { ...(cicloRes.rows[0] as any), ...(carteraRes.rows[0] as any) };
       const facturado     = Number(cr.facturado);
-      const cobrado_ciclo = Number(cr.cobrado);
+      const cobrado_ciclo = Number((cobradoCicloRes.rows[0] as any).cobrado);
       const alumnos_act   = Number((activosRes.rows[0] as any).n);
       const alumnos_deb   = Number(cr.alumnos_con_adeudo);
 
       // ── 2. Pulso del mes ────────────────────────────────────────────────────
       const mesRes = await pool.query(`
         SELECT
-          COALESCE(SUM(c.monto_base_centavos), 0)                                                        AS esperado,
-          COALESCE(SUM(CASE WHEN c.estado = 'pagado' THEN c.monto_base_centavos END), 0)                 AS cobrado
+          COALESCE(SUM(c.monto_base_centavos), 0)                                                        AS esperado
         FROM charges c
         JOIN students s ON c.student_id = s.id
         WHERE s.campus_id = $1
@@ -278,9 +289,21 @@ export function registerAdminRoutes(app: Express): void {
           ${nivelClause}
       `, [...baseParams, periodoInicio, periodoFin]);
 
+      // Cobrado del periodo: pagos exitosos por fecha de pago (fecha escolar de México).
+      const cobradoMesRes = await pool.query(`
+        SELECT COALESCE(SUM(p.monto_centavos), 0) AS cobrado
+        FROM payments p
+        JOIN charges c ON c.id = p.charge_id
+        JOIN students s ON s.id = c.student_id
+        WHERE s.campus_id = $1
+          AND ${FECHA_PAGO_SQL("p")} BETWEEN $${baseParams.length + 1} AND $${baseParams.length + 2}
+          AND ${COBRADO_SQL("p")}
+          ${nivelClause}
+      `, [...baseParams, periodoInicio, periodoFin]);
+
       const mr           = mesRes.rows[0] as any;
       const esperado_mes = Number(mr.esperado);
-      const cobrado_mes  = Number(mr.cobrado);
+      const cobrado_mes  = Number((cobradoMesRes.rows[0] as any).cobrado);
 
       // ── 3. Alertas operativas (siempre campus-wide) ─────────────────────────
       const [excRes, semRes, riesgoRes] = await Promise.all([
@@ -318,13 +341,15 @@ export function registerAdminRoutes(app: Express): void {
         SELECT
           COALESCE(s.nivel_escolar, 'Sin nivel')                                                         AS nivel,
           COALESCE(SUM(c.monto_base_centavos), 0)                                                        AS facturado,
-          COALESCE(SUM(CASE WHEN c.estado = 'pagado'  THEN c.monto_base_centavos END), 0)                AS cobrado,
+          COALESCE(SUM(pc.cobrado), 0)                                                                   AS cobrado,
           COALESCE(SUM(b.saldo_centavos) FILTER (WHERE b.saldo_centavos > 0 AND ${OVERDUE_SQL()}), 0)    AS vencido,
           COUNT(DISTINCT s.id)                                                                            AS alumnos,
           COUNT(DISTINCT s.id) FILTER (WHERE b.saldo_centavos > 0)                                        AS alumnos_adeudo
         FROM charges c
         JOIN students s ON c.student_id = s.id
         LEFT JOIN (${OPEN_BALANCES_SQL}) b ON b.charge_id = c.id
+        LEFT JOIN (SELECT p.charge_id, SUM(p.monto_centavos) AS cobrado FROM payments p WHERE ${COBRADO_SQL("p")} GROUP BY p.charge_id) pc
+               ON pc.charge_id = c.id
         WHERE s.campus_id = $1 AND c.ciclo_escolar = $2
         GROUP BY s.nivel_escolar
         ORDER BY s.nivel_escolar NULLS LAST
@@ -337,7 +362,7 @@ export function registerAdminRoutes(app: Express): void {
           cobrado:              cobrado_ciclo,
           por_cobrar:           Number(cr.pendiente_centavos),
           vencido:              Number(cr.vencido_centavos),
-          pct_cumplimiento:     facturado > 0 ? Math.round(cobrado_ciclo / facturado * 100) : 0,
+          pct_cumplimiento:     tasaCobro(cobrado_ciclo, facturado),
           alumnos_activos:      alumnos_act,
           alumnos_al_corriente: alumnos_act - alumnos_deb,
           alumnos_con_adeudo:   alumnos_deb,
@@ -350,7 +375,7 @@ export function registerAdminRoutes(app: Express): void {
           esperado:   esperado_mes,
           cobrado:    cobrado_mes,
           pendiente:  Math.max(0, esperado_mes - cobrado_mes),
-          eficiencia: esperado_mes > 0 ? Math.round(cobrado_mes / esperado_mes * 100) : 0,
+          eficiencia: tasaCobro(cobrado_mes, esperado_mes),
         },
         alertas: {
           excepciones_pendientes: Number((excRes.rows[0] as any)?.cnt ?? 0),

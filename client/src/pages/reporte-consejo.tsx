@@ -90,7 +90,6 @@ export default function ReporteConsejo() {
     mes:       fmtMes(t.mes),
     ingresos:  Math.round(t.ingresos_centavos / 100),
     cobranza:  t.tasa_cobro,
-    mora:      t.mora,
   }));
 
   const varPct = (actual: number, anterior: number) => {
@@ -172,8 +171,8 @@ export default function ReporteConsejo() {
               {
                 label: "Morosidad",
                 value: `${kpis.mora || 0}%`,
-                subLabel: "del total facturado",
-                delta: -(kpis.mora || 0) + (kpis.mora_anterior || 0),
+                subLabel: "cartera vencida entre lo facturado del ciclo",
+                delta: kpis.mora_anterior == null ? 0 : -(kpis.mora || 0) + kpis.mora_anterior,
                 icon: TrendingDown, color: "text-red-600", bg: "bg-red-50 border-red-200",
                 invertirDelta: true
               },
@@ -315,14 +314,13 @@ export default function ReporteConsejo() {
                       formatter={(value: number, name: string) => {
                         if (name === "ingresos")  return [`$${value.toLocaleString("es-MX")}`, "Ingresos"];
                         if (name === "cobranza")  return [`${value}%`, "Tasa cobro"];
-                        if (name === "mora")      return [`${value}%`, "Mora"];
                         return [value, name];
                       }}
                       contentStyle={{ fontSize: 12, borderRadius: 6 }}
                     />
                     <Legend
                       formatter={(v: string) =>
-                        v === "ingresos" ? "Ingresos" : v === "cobranza" ? "Tasa cobro" : "Mora"
+                        v === "ingresos" ? "Ingresos" : "Tasa cobro"
                       }
                       wrapperStyle={{ fontSize: 12 }}
                     />
@@ -338,14 +336,6 @@ export default function ReporteConsejo() {
                       type="monotone"
                       dataKey="cobranza"
                       stroke="#22c55e"
-                      strokeWidth={2}
-                      dot={false}
-                    />
-                    <Line
-                      yAxisId="pct"
-                      type="monotone"
-                      dataKey="mora"
-                      stroke="#ef4444"
                       strokeWidth={2}
                       dot={false}
                     />

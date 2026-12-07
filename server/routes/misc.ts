@@ -2,7 +2,8 @@ import { SCHOOL_TODAY_SQL, schoolDateSQL } from "@shared/school-date";
 import { schoolCycleForDate } from "../lib/charge-period";
 import { familyNumber } from "../lib/family-service";
 import { isIsoCalendarDate } from "../lib/config-input";
-import { OPEN_BALANCES_SQL, studentRiskSql } from "../lib/portfolio";
+import { OPEN_BALANCES_SQL, portfolioTotalsSql, studentRiskSql } from "../lib/portfolio";
+import { COBRADO_SQL, FECHA_PAGO_SQL, cicloEscolarActual, indiceMorosidad, tasaCobro } from "../lib/cifras";
 import type { Express } from "express";
 import { centavos, FinancialInputError, installments, isoFinancialDate, monthlyDueDate, splitInstallments } from "../lib/financial-input";
 import { pool, db } from "../db";
@@ -957,17 +958,21 @@ export function registerMiscRoutes(app: Express): void {
     }
     try {
       const campusId = (req as any).user?.campus_id;
-      const [paymentsRows, chargesRows, studentsRows, speiRows] = await Promise.all([
-        pool.query(`SELECT COALESCE(SUM(p.monto_centavos),0) as total FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND ${schoolDateSQL("p.created_at")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId]),
-        // P8: la mora se mide sobre la cartera pendiente única.
-        pool.query(`SELECT COALESCE(SUM(b.saldo_centavos),0) as total FROM (${OPEN_BALANCES_SQL}) b JOIN students s ON s.id = b.student_id WHERE s.campus_id = $1 AND b.saldo_centavos > 0`, [campusId]),
+      // Decisión del 07-dic-2026 (docs/DECISIONES-CIFRAS-FINANCIERAS.md): cobrado = pagos exitosos por fecha de pago;
+      // tasa de cobro = cobrado del mes entre facturado del mes (cargos emitidos); mora = índice de morosidad (vencido entre facturado del ciclo).
+      const [paymentsRows, facturadoMesRows, facturadoCicloRows, studentsRows, speiRows] = await Promise.all([
+        pool.query(`SELECT COALESCE(SUM(p.monto_centavos),0) as total FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND ${COBRADO_SQL("p")} AND ${FECHA_PAGO_SQL("p")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId]),
+        pool.query(`SELECT COALESCE(SUM(c.monto_base_centavos),0) as total FROM charges c JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND ${schoolDateSQL("c.created_at")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId]),
+        pool.query(`SELECT COALESCE(SUM(c.monto_base_centavos),0) as total FROM charges c JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND c.ciclo_escolar=$2`, [campusId, cicloEscolarActual()]),
         pool.query(`SELECT COUNT(*) as total FROM students WHERE campus_id=$1 AND status='activo'`, [campusId]),
         pool.query(`SELECT COUNT(*) as cnt FROM bank_transactions WHERE campus_id=$1 AND estado_conciliacion='pendiente'`, [campusId]),
       ]);
-      const ingresos = Number((paymentsRows.rows[0] as any)?.total||0);
-      const pendiente = Number((chargesRows.rows[0] as any)?.total||0);
-      const total = ingresos + pendiente;
-      res.json({ resumen: { facturado_mes: ingresos, tasa_cobro: total>0?Math.round(ingresos/total*100):0, mora: total>0?Math.round(pendiente/total*100):0, estudiantes: Number((studentsRows.rows[0] as any)?.total||0), spei_pendientes: Number((speiRows.rows[0] as any)?.cnt||0), cfdi_pendientes: 0, deudores_criticos: 0, cuotas_vencidas: 0, becas_por_vencer: 0 }, tareas_hoy: [], alertas: [] });
+      const cartera = (await pool.query(portfolioTotalsSql(), [campusId])).rows[0] as any;
+      const cobradoMes = Number((paymentsRows.rows[0] as any)?.total||0);
+      const facturadoMes = Number((facturadoMesRows.rows[0] as any)?.total||0);
+      const vencido = Number(cartera?.vencido_centavos||0);
+      const mora = indiceMorosidad(vencido, Number((facturadoCicloRows.rows[0] as any)?.total||0));
+      res.json({ resumen: { facturado_mes: facturadoMes, cobrado_mes: cobradoMes, tasa_cobro: tasaCobro(cobradoMes, facturadoMes), mora, vencido_centavos: vencido, estudiantes: Number((studentsRows.rows[0] as any)?.total||0), spei_pendientes: Number((speiRows.rows[0] as any)?.cnt||0), cfdi_pendientes: 0, deudores_criticos: 0, cuotas_vencidas: 0, becas_por_vencer: 0 }, tareas_hoy: [], alertas: [] });
     } catch (error: any) {
       res.status(500).json({ message: "Error interno del servidor" });
     }

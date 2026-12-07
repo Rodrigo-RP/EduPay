@@ -46,7 +46,8 @@ export function portfolioTotalsSql(options: { ciclo?: boolean; nivel?: boolean }
     SELECT COALESCE(SUM(b.saldo_centavos), 0)::bigint                                              AS pendiente_centavos,
            COALESCE(SUM(b.saldo_centavos) FILTER (WHERE ${OVERDUE_SQL()}), 0)::bigint              AS vencido_centavos,
            COUNT(DISTINCT b.student_id) FILTER (WHERE b.saldo_centavos > 0)::int                   AS alumnos_con_adeudo,
-           COUNT(*) FILTER (WHERE b.saldo_centavos > 0)::int                                       AS cargos_abiertos
+           COUNT(*) FILTER (WHERE b.saldo_centavos > 0)::int                                       AS cargos_abiertos,
+           COUNT(*) FILTER (WHERE b.saldo_centavos > 0 AND ${OVERDUE_SQL()})::int                  AS cargos_vencidos
       FROM (${OPEN_BALANCES_SQL}) b
       JOIN students s ON s.id = b.student_id
      WHERE s.campus_id = $1 AND b.saldo_centavos > 0 ${filters}`;

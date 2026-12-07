@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { authorizeUserCreation, authorizeUserMutation, isPlatformSuperAdmin, userInSessionScope, userUpdateData } from "../lib/user-authorization";
 import { isValidEmail, isValidStaffPassword, STAFF_PASSWORD_MESSAGE } from "../lib/password-policy";
 import { portfolioTotalsSql } from "../lib/portfolio";
+import { tasaCobro } from "../lib/cifras";
 import { pool, db } from "../db";
 import { eq, and } from "drizzle-orm";
 import { storage } from "../storage";
@@ -352,7 +353,7 @@ export function registerSystemRoutes(app: Express): void {
 
       // Calcular tasa de cobranza
       const totalCharges = charges.reduce((sum: number, c: any) => sum + c.monto_base_centavos, 0);
-      const collectionRate = totalCharges > 0 ? (totalIncome / totalCharges) * 100 : 0;
+      const collectionRate = tasaCobro(totalIncome, totalCharges);
 
 
       const financialSummary = {

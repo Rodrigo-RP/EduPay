@@ -85,6 +85,16 @@ export default function Cargos() {
     },
   });
 
+  // Totales de cartera calculados en el servidor (misma definición que dashboard y reportes), no sumando la lista en pantalla.
+  const { data: resumen } = useQuery<{ pendiente_centavos: number; vencido_centavos: number; cargos_abiertos: number; cargos_vencidos: number }>({
+    queryKey: ["/api/admin/cargos/resumen"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/cargos/resumen", { headers: { Authorization: `Bearer ${token()}` } });
+      if (!res.ok) throw new Error("No se pudo cargar el resumen de cargos");
+      return res.json();
+    },
+  });
+
   const { data: cargosRaw = [], isLoading: cargosLoading } = useQuery<any[]>({
     queryKey: ["/api/admin/charges"],
     queryFn: async () => {
@@ -133,6 +143,7 @@ export default function Cargos() {
       });
       closeModal();
       queryClient.invalidateQueries({ queryKey: ["/api/admin/charges"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/cargos/resumen"] });
     },
     onError: (err: any) => {
       toast({ title: "Error al generar cargos", description: err.message, variant: "destructive" });
@@ -257,10 +268,11 @@ export default function Cargos() {
 
   const estadisticas = {
     total: cargos.length,
-    pendientes: cargos.filter((c) => c.estado === "pendiente").length,
-    vencidos: cargos.filter((c) => c.estado === "vencido").length,
+    // Pendientes y vencidos son cargos abiertos con saldo; vencido = vencimiento anterior a hoy (fecha escolar del servidor).
+    pendientes: resumen ? resumen.cargos_abiertos - resumen.cargos_vencidos : 0,
+    vencidos: resumen ? resumen.cargos_vencidos : 0,
     pagados: cargos.filter((c) => c.estado === "pagado").length,
-    montoTotal: cargos.filter((c) => c.estado === "pendiente" || c.estado === "vencido").reduce((s, c) => s + c.total, 0),
+    montoTotal: resumen ? resumen.pendiente_centavos : 0,
   };
 
   const getStatusBadge = (estado: string) => {

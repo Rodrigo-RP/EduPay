@@ -15,11 +15,11 @@ import { SCHOOL_TODAY_SQL, schoolDateSQL, schoolDate } from "@shared/school-date
  *
  * Filtros aceptados:
  *   ciclo        — c.ciclo_escolar = $ciclo  (filtra pagos y cargos)
- *   fecha_desde  — p.created_at::date >= $fecha_desde
- *   fecha_hasta  — p.created_at::date <= $fecha_hasta
+ *   fecha_desde  — p.fecha_pago::date (día escolar) >= $fecha_desde
+ *   fecha_hasta  — p.fecha_pago::date (día escolar) <= $fecha_hasta
  *
  * Respuesta GET (backward-compatible con R7/R8):
- *   kpis         — ingresos_mes, total_facturado, pendiente, tasa_cobro, mora,
+ *   kpis         — ingresos_mes, total_facturado, pendiente, tasa_cobro, mora (índice de morosidad),
  *                  estudiantes_activos, becas_aplicadas, convenios_activos, …
  *   top_deudores — top 10 cargos pendientes por adeudo DESC
  *   por_nivel    — distribución de cobrado/total por nivel educativo
@@ -36,6 +36,7 @@ import type { Express } from "express";
 import { pool } from "../db";
 import { authenticateToken, hasPermissionForUser } from "./shared";
 import { OPEN_BALANCES_SQL, OVERDUE_SQL, portfolioTotalsSql } from "../lib/portfolio";
+import { COBRADO_SQL, FECHA_PAGO_SQL, cicloEscolarActual, indiceMorosidad, tasaCobro } from "../lib/cifras";
 import { MODULES, ACTIONS } from "@shared/permissions";
 import {
   exportReport,
@@ -65,8 +66,8 @@ function buildPaymentFilters(p: ConsejoParams, startIdx: number) {
   let   i = startIdx;
 
   if (p.ciclo)       { clauses.push(`c.ciclo_escolar = $${i++}`);      vals.push(p.ciclo); }
-  if (p.fecha_desde) { clauses.push(`${schoolDateSQL("p.created_at")} >= $${i++}`); vals.push(p.fecha_desde); }
-  if (p.fecha_hasta) { clauses.push(`${schoolDateSQL("p.created_at")} <= $${i++}`); vals.push(p.fecha_hasta); }
+  if (p.fecha_desde) { clauses.push(`${FECHA_PAGO_SQL("p")} >= $${i++}`); vals.push(p.fecha_desde); }
+  if (p.fecha_hasta) { clauses.push(`${FECHA_PAGO_SQL("p")} <= $${i++}`); vals.push(p.fecha_hasta); }
 
   return { clauses, vals, nextIdx: i };
 }
@@ -111,7 +112,7 @@ function prevMonthRange(fechaDesde?: string): { start: string; end: string } {
 
 /**
  * Devuelve un array de 12 entradas (mes más antiguo → mes actual) con
- * ingresos cobrados, tasa_cobro y mora para el campus indicado.
+ * ingresos cobrados y tasa_cobro para el campus indicado.
  * Siempre cubre los últimos 12 meses calendario desde NOW().
  */
 async function fetchTendencias(campusId: number) {
@@ -124,13 +125,14 @@ async function fetchTendencias(campusId: number) {
       ) AS mes_inicio
     ),
     ing AS (
-      SELECT date_trunc('month', ${schoolDateSQL("p.created_at")}::timestamp) AS mes_inicio,
+      SELECT date_trunc('month', ${FECHA_PAGO_SQL("p")}::timestamp) AS mes_inicio,
              SUM(p.monto_centavos)              AS total
       FROM   payments p
       JOIN   charges  c ON c.id = p.charge_id
       JOIN   students s ON s.id = c.student_id
       WHERE  s.campus_id = $1
-        AND  ${schoolDateSQL("p.created_at")} >= date_trunc('month', ${SCHOOL_TODAY_SQL}::timestamp - INTERVAL '11 months')
+        AND  ${COBRADO_SQL("p")}
+        AND  ${FECHA_PAGO_SQL("p")} >= date_trunc('month', ${SCHOOL_TODAY_SQL}::timestamp - INTERVAL '11 months')
       GROUP  BY 1
     ),
     fac AS (
@@ -155,11 +157,8 @@ async function fetchTendencias(campusId: number) {
   return (rows as any[]).map(r => {
     const ingresos_centavos  = Number(r.ingresos_centavos);
     const facturado_centavos = Number(r.facturado_centavos);
-    const tasa_cobro = facturado_centavos > 0
-      ? Math.round((ingresos_centavos / facturado_centavos) * 100)
-      : 0;
-    const mora = facturado_centavos > 0 ? 100 - tasa_cobro : 0;
-    return { mes: r.mes as string, ingresos_centavos, tasa_cobro, mora };
+    // La mora ya no se deriva de la tasa de cobro: sin foto histórica de la cartera vencida no hay mora mensual.
+    return { mes: r.mes as string, ingresos_centavos, tasa_cobro: tasaCobro(ingresos_centavos, facturado_centavos) };
   });
 }
 
@@ -175,6 +174,7 @@ async function fetchConsejoData(campusId: number, p: ConsejoParams) {
     JOIN   charges  c ON c.id = p.charge_id
     JOIN   students s ON s.id = c.student_id
     WHERE  s.campus_id = $1
+      AND  ${COBRADO_SQL("p")}
     ${ingF.clauses.length ? "AND " + ingF.clauses.join(" AND ") : ""}`;
 
   // ── facturado (cargos emitidos en el período) ───────────────────────────────
@@ -221,8 +221,9 @@ async function fetchConsejoData(campusId: number, p: ConsejoParams) {
          JOIN   charges  c ON c.id = p.charge_id
          JOIN   students s ON s.id = c.student_id
          WHERE  s.campus_id = $1
-           AND  ${schoolDateSQL("p.created_at")} >= $2
-           AND  ${schoolDateSQL("p.created_at")} <= $3`,
+           AND  ${COBRADO_SQL("p")}
+           AND  ${FECHA_PAGO_SQL("p")} >= $2
+           AND  ${FECHA_PAGO_SQL("p")} <= $3`,
         [campusId, prev.start, prev.end],
       ).catch(() => ({ rows: [{ total: 0 }] })),
       // Facturado del mes anterior (cargos creados en ese período)
@@ -246,15 +247,20 @@ async function fetchConsejoData(campusId: number, p: ConsejoParams) {
   const cartera = (await pool.query(portfolioTotalsSql(), [campusId])).rows[0] as any;
   const pendiente = Number(cartera.pendiente_centavos);
   const vencido   = Number(cartera.vencido_centavos);
-  const tasaCobro = facturado > 0 ? Math.round((ingresos / facturado) * 100) : 0;
+  const tasaCobroPeriodo = tasaCobro(ingresos, facturado);
+  // Índice de morosidad (decisión del 07-dic-2026): cartera vencida entre lo facturado del ciclo vigente.
+  const facCicloRows = await pool.query(
+    `SELECT COALESCE(SUM(c.monto_base_centavos), 0) AS total FROM charges c JOIN students s ON s.id = c.student_id
+      WHERE s.campus_id = $1 AND c.ciclo_escolar = $2`,
+    [campusId, cicloEscolarActual()],
+  );
+  const morosidad = indiceMorosidad(vencido, Number((facCicloRows.rows[0] as any)?.total || 0));
 
   // Mes anterior — cálculo real (elimina los valores hardcodeados anteriores)
   const prevIngresos  = Number((prevIngRows.rows[0] as any)?.total || 0);
   const prevFacturado = Number((prevFacRows.rows[0] as any)?.total || 0);
   const tasa_cobro_anterior: number | null =
-    prevFacturado > 0 ? Math.round((prevIngresos / prevFacturado) * 100) : null;
-  const mora_ant =
-    tasa_cobro_anterior !== null ? 100 - tasa_cobro_anterior : 100 - tasaCobro;
+    prevFacturado > 0 ? tasaCobro(prevIngresos, prevFacturado) : null;
 
   // ── top 10 deudores (estado actual, sin filtro de período) ─────────────────
   const topRows = await pool.query(`
@@ -301,10 +307,10 @@ async function fetchConsejoData(campusId: number, p: ConsejoParams) {
       total_facturado:       facturado,
       pendiente,
       vencido,
-      tasa_cobro:            tasaCobro,
+      tasa_cobro:            tasaCobroPeriodo,
       meta_cobro:            85,
-      mora:                  100 - tasaCobro,
-      mora_anterior:         mora_ant,          // real — antes: Math.max(0, 100 - tasaCobro + 3)
+      mora:                  morosidad,         // índice de morosidad: vencido entre facturado del ciclo
+      mora_anterior:         null,              // sin foto histórica de la cartera vencida no se puede comparar
       estudiantes_activos:   Number((estudRows.rows[0]    as any)?.total || 0),
       nuevos_ingresos:       0,
       cfdi_emitidos:         0,
@@ -416,7 +422,6 @@ export function registerReportesConsejoRoutes(app: Express) {
               { key: "mes",                header: "Mes",            format: "string",     width: 12 },
               { key: "ingresos_centavos",  header: "Ingresos",       format: "currency_mxn", width: 16, align: "right" },
               { key: "tasa_cobro",         header: "Tasa cobro (%)", format: "integer",    width: 16, align: "right" },
-              { key: "mora",               header: "Mora (%)",       format: "integer",    width: 12, align: "right" },
             ],
             rows: data.tendencias as Record<string, unknown>[],
           },

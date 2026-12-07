@@ -100,6 +100,7 @@ interface PendingCharge {
   beca_aplicada: string;
   recargo_aplicado_centavos: number;
   total_amount_centavos: number;
+  vencido?: boolean;
 }
 
 interface SpeiIntent {
@@ -406,7 +407,7 @@ function PortalPadres3ClicsInner() {
           ) : (
             (dashboardData?.pendingCharges || []).map((charge: PendingCharge) => {
               const isSelected = selectedCharges.includes(charge.id);
-              const isOverdue = new Date(charge.fecha_vencimiento) < new Date();
+              const isOverdue = charge.vencido === true;
               return (
                 <Card
                   key={charge.id}

@@ -541,6 +541,7 @@ export class DatabaseStorage implements IStorage {
            COALESCE(c.recargo_aplicado_centavos, 0) AS late_fee_amount,
            COALESCE((SELECT SUM(pa.amount_centavos) FROM payment_applications pa WHERE pa.charge_id = c.id), 0) AS amount_paid,
            c.fecha_emision AS charge_date, c.fecha_vencimiento AS due_date, c.estado AS status,
+           GREATEST(0, ${SCHOOL_TODAY_SQL} - c.fecha_vencimiento::date)::int AS dias_vencido,
            COALESCE(g.nombre_completo, g.nombres || ' ' || COALESCE(g.apellido_paterno, ''), s.nombre_completo) AS guardian_name,
            COALESCE(g.telefono, g.celular, g.telefono_casa_oficina) AS guardian_phone,
            COALESCE(g.email, g.correo_institucional_familiar) AS guardian_email
@@ -574,10 +575,8 @@ export class DatabaseStorage implements IStorage {
         const discount = Math.round(baseAmount * Number(row.scholarship_pct || 0) / 100);
         const pendingAmount = balance.pendiente_centavos;
         
-        // Calcular días vencidos
-        const dueDate = new Date(row.due_date);
-        const today = new Date();
-        const daysOverdue = Math.max(0, Math.floor((today.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24)));
+        // Días vencidos con la fecha escolar de México calculada en SQL (el mismo criterio de vencido que la cartera), no con el reloj UTC del servidor.
+        const daysOverdue = Number(row.dias_vencido || 0);
         
         // Determinar estado de cobranza
         let collectionStatus = "AL_DIA";

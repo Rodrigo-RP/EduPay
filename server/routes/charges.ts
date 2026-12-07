@@ -17,7 +17,7 @@ import { z } from "zod/v4";
 import { resolveEffectiveScholarship } from "../lib/scholarship-engine";
 import { applyMonthlySurcharges } from "../lib/surcharge-accrual";
 import { chargeBalance } from "../../shared/charge-balance";
-import { OPEN_BALANCES_SQL, OVERDUE_SQL } from "../lib/portfolio";
+import { OPEN_BALANCES_SQL, OVERDUE_SQL, portfolioTotalsSql } from "../lib/portfolio";
 import { CashClosedError, assertCashDayOpen } from "../lib/cash-closure";
 import {
   billingPeriodForConcept,
@@ -404,6 +404,27 @@ export function registerChargesRoutes(app: Express): void {
       res.status(201).json({ message: "Cargo extraordinario creado", charge });
     } catch (error: any) {
       res.status(500).json({ message: "Error creando cargo extraordinario" });
+    }
+  });
+
+  // Totales de cartera del campus para las tarjetas de Cargos (misma definición que dashboard, consejo y reportes).
+  app.get("/api/admin/cargos/resumen", authenticateToken, async (req: any, res: any) => {
+    try {
+      if (!hasPermissionForUser(req.user, MODULES.CHARGES, ACTIONS.READ)) {
+        return res.status(403).json({ message: "Sin permisos para ver el resumen de cargos" });
+      }
+      const campusId = req.user.campus_id;
+      if (!campusId) return res.status(400).json({ message: "Campus ID requerido" });
+      const c = (await pool.query(portfolioTotalsSql(), [campusId])).rows[0] as any;
+      res.json({
+        pendiente_centavos: Number(c.pendiente_centavos || 0),
+        vencido_centavos: Number(c.vencido_centavos || 0),
+        alumnos_con_adeudo: Number(c.alumnos_con_adeudo || 0),
+        cargos_abiertos: Number(c.cargos_abiertos || 0),
+        cargos_vencidos: Number(c.cargos_vencidos || 0),
+      });
+    } catch (error: any) {
+      res.status(500).json({ message: "Error obteniendo el resumen de cargos" });
     }
   });
 

@@ -1,4 +1,5 @@
 import { schoolDate, schoolDateSQL } from "@shared/school-date";
+import { cicloEscolarActual } from "../lib/cifras";
 /**
  * reportes-admisiones.ts — RPT-04 Reporte de Admisiones y Becas
  *
@@ -217,8 +218,7 @@ export function registerReportesAdmisionesRoutes(app: Express): void {
       const params: AdmisionesParams = { ciclo, nivel, estado, fecha_desde, fecha_hasta };
 
       // ── Ciclo para inscripciones (usa el parámetro o el año en curso) ──────
-      const currentYear = Number(schoolDate().slice(0, 4));
-      const cicloCalc = ciclo ?? `${currentYear}-${currentYear + 1}`;
+      const cicloCalc = ciclo ?? cicloEscolarActual();
 
       // ── Filtros comunes para consultas de resumen ─────────────────────────
       const { clauses: sfC, values: sfV } = buildStudentFilters(params, 2);

@@ -100,7 +100,7 @@ export default function CentroComandos() {
             {(tareas.length > 0 ? tareas : [
               { tipo: "conciliacion", label: "Transacciones SPEI sin conciliar", cantidad: resumen.spei_pendientes || 0, ruta: "/caja-conciliacion", urgencia: resumen.spei_pendientes > 0 ? "importante" : "normal" },
               { tipo: "cfdi", label: "Pagos pendientes de timbrar CFDI", cantidad: resumen.cfdi_pendientes || 0, ruta: "/fiscal-contable", urgencia: resumen.cfdi_pendientes > 10 ? "critico" : "importante" },
-              { tipo: "deudores", label: "Familias con 30+ días de adeudo", cantidad: resumen.deudores_criticos || 0, ruta: "/semaforo-riesgo", urgencia: "critico" },
+              { tipo: "deudores", label: "Familias con 30+ días de adeudo", cantidad: resumen.deudores_criticos || 0, ruta: "/reporte-riesgo", urgencia: "critico" },
               { tipo: "planes", label: "Cuotas de convenio vencidas hoy", cantidad: resumen.cuotas_vencidas || 0, ruta: "/planes-pago", urgencia: resumen.cuotas_vencidas > 0 ? "importante" : "normal" },
               { tipo: "becas", label: "Becas por vencer este mes", cantidad: resumen.becas_por_vencer || 0, ruta: "/becas", urgencia: resumen.becas_por_vencer > 0 ? "importante" : "normal" },
             ]).map((t: any, i: number) => (
@@ -142,7 +142,7 @@ export default function CentroComandos() {
               {[
                 { icon: CreditCard, label: "Conciliación SPEI", ruta: "/caja-conciliacion", color: "bg-blue-600 hover:bg-blue-700" },
                 { icon: Receipt, label: "Timbrado masivo CFDI", ruta: "/fiscal-contable", color: "bg-purple-600 hover:bg-purple-700" },
-                { icon: TrendingDown, label: "Semáforo de riesgo", ruta: "/semaforo-riesgo", color: "bg-red-600 hover:bg-red-700" },
+                { icon: TrendingDown, label: "Riesgo", ruta: "/reporte-riesgo", color: "bg-red-600 hover:bg-red-700" },
                 { icon: HandshakeIcon, label: "Planes de pago", ruta: "/planes-pago", color: "bg-amber-600 hover:bg-amber-700" },
                 { icon: Users, label: "Motor de becas", ruta: "/becas", color: "bg-green-600 hover:bg-green-700" },
                 { icon: Calendar, label: "Calendario fiscal", ruta: "/calendario-financiero", color: "bg-teal-600 hover:bg-teal-700" },

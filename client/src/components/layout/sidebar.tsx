@@ -246,17 +246,8 @@ export default function Sidebar() {
       action: ACTIONS.READ
     },
     {
-      icon: "fas fa-traffic-light",
-      label: "Semáforo de Riesgo",
-      href: "/semaforo-riesgo",
-      active: location === "/semaforo-riesgo",
-      category: "contador",
-      module: MODULES.RECEIVABLES,
-      action: ACTIONS.READ
-    },
-    {
       icon: "fas fa-shield-alt",
-      label: "Reporte de Riesgo",
+      label: "Riesgo",
       href: "/reporte-riesgo",
       active: location === "/reporte-riesgo",
       category: "contador",

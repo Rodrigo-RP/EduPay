@@ -41,11 +41,12 @@ describe("Fase 1 - Pagos: visibilidad por rol y estado real 'exitoso'", () => {
 
 describe("Fase 1 - Dashboard del contador", () => {
   it("suma los pagos con el estado que el servidor realmente guarda ('exitoso')", () => {
-    const src = read("server/routes/system.ts");
-    const bloque = src.slice(src.indexOf('"/api/dashboard/contador"'));
-    const handler = bloque.slice(0, bloque.indexOf("// ====="));
+    // Fase 5: el dashboard del contador se unificó con el de administración (/api/admin/dashboard/:campusId).
+    const src = read("server/routes/admin.ts");
+    const bloque = src.slice(src.indexOf('"/api/admin/dashboard/:campusId"'));
+    const handler = bloque.slice(0, bloque.indexOf("app.get(", 10));
     expect(handler).not.toContain("'completado'");
-    expect(handler).toContain("'exitoso'");
+    expect(handler).toContain("exitoso");
   });
 });
 

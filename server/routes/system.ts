@@ -1,8 +1,6 @@
 import type { Express } from "express";
 import { authorizeUserCreation, authorizeUserMutation, isPlatformSuperAdmin, userInSessionScope, userUpdateData } from "../lib/user-authorization";
 import { isValidEmail, isValidStaffPassword, STAFF_PASSWORD_MESSAGE } from "../lib/password-policy";
-import { portfolioTotalsSql } from "../lib/portfolio";
-import { tasaCobro } from "../lib/cifras";
 import { pool, db } from "../db";
 import { eq, and } from "drizzle-orm";
 import { storage } from "../storage";
@@ -316,64 +314,6 @@ export function registerSystemRoutes(app: Express): void {
       res.json(health);
     } catch (error: any) {
       res.status(500).json({ message: "Error obteniendo estado del sistema" });
-    }
-  });
-
-  // ========================================
-  // DASHBOARD CONTADOR ROUTE
-  // ========================================
-
-  // Dashboard específico para contador (solo lectura)
-  app.get("/api/dashboard/contador", authenticateToken, async (req, res) => {
-    try {
-      if (!hasPermissionForUser((req as any).user, MODULES.RECEIVABLES, ACTIONS.READ)) {
-        return res.status(403).json({ message: "Sin permisos para ver el dashboard contable" });
-      }
-      const campusId = (req as any).user?.campus_id;
-      if (!campusId) {
-        return res.status(400).json({ message: "Campus ID requerido" });
-      }
-
-      // Obtener datos completos para análisis contable
-      const [students, payments, charges, concepts] = await Promise.all([
-        storage.getStudentsByCampus(campusId),
-        storage.getPaymentsByCampus(campusId),
-        storage.getChargesByCampus(campusId),
-        storage.getConceptsByCampus(campusId)
-      ]);
-
-      // Calcular métricas financieras
-      const completedPayments = payments.filter((p: any) => p.estado === 'exitoso');
-      const totalIncome = completedPayments.reduce((sum: number, p: any) => sum + p.monto_centavos, 0);
-      
-      // P8: pendiente, vencido y alumnos con saldo salen de la cartera única (saldo neto de cargos abiertos, parciales incluidos).
-      const cartera = (await pool.query(portfolioTotalsSql(), [campusId])).rows[0] as any;
-      const totalPending = Number(cartera.pendiente_centavos);
-      const totalOverdue = Number(cartera.vencido_centavos);
-
-      // Calcular tasa de cobranza
-      const totalCharges = charges.reduce((sum: number, c: any) => sum + c.monto_base_centavos, 0);
-      const collectionRate = tasaCobro(totalIncome, totalCharges);
-
-
-      const financialSummary = {
-        total_income: totalIncome,
-        total_pending: totalPending,
-        total_overdue: totalOverdue,
-        collection_rate: collectionRate,
-        students_with_balance: Number(cartera.alumnos_con_adeudo),
-        active_students: students.filter((s: any) => s.status === 'activo').length
-      };
-
-      res.json({
-        students,
-        payments: completedPayments, // Solo pagos completados para el contador
-        charges,
-        financial_summary: financialSummary
-      });
-
-    } catch (error: any) {
-      res.status(500).json({ message: "Error obteniendo datos del dashboard" });
     }
   });
 

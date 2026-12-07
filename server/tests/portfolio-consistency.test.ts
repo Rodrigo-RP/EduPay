@@ -126,12 +126,12 @@ describe("Cartera única", () => {
     expect(top.map((t) => Number(t.adeudo_centavos))).toEqual([100000, 80000, 40000, 30000]);
   });
 
-  it("IP-03: contador: pendiente, vencido y alumnos con saldo", async () => {
-    const r = await get(`/api/dashboard/contador`);
+  it("IP-03: dashboard (el contador usa el mismo): pendiente, vencido y alumnos con saldo", async () => {
+    const r = await get(`/api/admin/dashboard/${campusId}?ciclo=${CICLO}`);
     expect(r.status).toBe(200);
-    expect(Number(r.body.financial_summary.total_pending)).toBe(PENDIENTE);
-    expect(Number(r.body.financial_summary.total_overdue)).toBe(VENCIDO);
-    expect(Number(r.body.financial_summary.students_with_balance)).toBe(4);
+    expect(Number(r.body.ciclo_metrics.por_cobrar)).toBe(PENDIENTE);
+    expect(Number(r.body.ciclo_metrics.vencido)).toBe(VENCIDO);
+    expect(Number(r.body.ciclo_metrics.alumnos_con_adeudo)).toBe(4);
   });
 
   it("IP-04: antigüedad de saldos: total de la cartera", async () => {
@@ -194,8 +194,7 @@ describe("Cartera única", () => {
   it("IP-07: todas las pantallas coinciden en la cartera pendiente", async () => {
     const dash = Number((await get(`/api/admin/dashboard/${campusId}?ciclo=${CICLO}`)).body.ciclo_metrics.por_cobrar);
     const consejo = Number((await get(`/api/reportes/consejo`)).body.kpis.pendiente);
-    const contador = Number((await get(`/api/dashboard/contador`)).body.financial_summary.total_pending);
     const antiguedad = Number((await get(`/api/reportes/antiguedad-saldos`)).body.total_cartera_centavos);
-    expect(new Set([dash, consejo, contador, antiguedad]).size).toBe(1);
+    expect(new Set([dash, consejo, antiguedad]).size).toBe(1);
   });
 });

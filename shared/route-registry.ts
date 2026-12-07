@@ -57,8 +57,8 @@ export const APP_ROUTES: AppRoute[] = [
   { path: "/reportes-financieros",      label: "Reportes Financieros",   keywords: ["reporte financiero", "ingresos", "flujo de efectivo", "cierre mensual"] },
   { path: "/reporte-consejo",              label: "Reporte para el Consejo",   keywords: ["reporte consejo", "reporte directivo", "consejo escolar", "directivos", "informe consejo"] },
   { path: "/reporte-antiguedad-saldos",    label: "Antigüedad de Saldos",       keywords: ["antiguedad saldos", "cartera vencida", "dias vencido", "tramos cartera", "antigüedad de cartera", "vencidos", "morosidad por tramo"] },
-  { path: "/semaforo-riesgo",           label: "Semáforo de Riesgo",     keywords: ["semaforo", "riesgo", "riesgo financiero", "indicador de riesgo", "cartera vencida"] },
-  { path: "/reporte-riesgo",            label: "Reporte de Riesgo",      keywords: ["reporte riesgo", "riesgo cobranza", "scoring riesgo", "semaforo reporte", "alumnos riesgo alto", "rojo amarillo verde"] },
+  { path: "/semaforo-riesgo",           label: "Semáforo de Riesgo (redirige a Riesgo)", keywords: [], assistantExcluded: true },
+  { path: "/reporte-riesgo",            label: "Riesgo",      keywords: ["riesgo", "reporte riesgo", "riesgo cobranza", "scoring riesgo", "semaforo", "semaforo de riesgo", "indicador de riesgo", "alumnos riesgo alto", "rojo amarillo verde"] },
   { path: "/calendario-financiero",     label: "Calendario Fiscal",      keywords: ["calendario", "fecha limite", "vencimiento", "plazo", "ciclo escolar"] },
 
   // ── Notificaciones y comunicados ──────────────────────────────────────────
@@ -66,7 +66,6 @@ export const APP_ROUTES: AppRoute[] = [
 
   // ── Dashboards por rol ────────────────────────────────────────────────────
   { path: "/dashboard-admisiones", label: "Dashboard de Admisiones", keywords: ["admisiones", "dashboard admisiones", "prospectos", "inscritos"] },
-  { path: "/dashboard-caja",       label: "Dashboard de Caja",       keywords: ["dashboard caja", "resumen de caja", "ingresos del dia"] },
 
   // ── Operaciones y configuración ───────────────────────────────────────────
   { path: "/centro-comandos",    label: "Centro de Comandos",      keywords: ["centro de comandos", "comandos", "operaciones", "control", "centro operativo"] },

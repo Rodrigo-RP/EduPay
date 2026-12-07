@@ -29,8 +29,8 @@ const ROLES = Object.keys(ROLE_HIERARCHY) as UserRole[];
 const visibleFor = (role: UserRole) => items.filter((i) => hasPermission(role, i.module, i.action)).map((i) => i.label);
 
 describe("Fase 2 - Menú: lectura del código", () => {
-  it("se leen las 28 entradas del menú", () => {
-    expect(items).toHaveLength(28);
+  it("se leen las 27 entradas del menú", () => {
+    expect(items).toHaveLength(27);
     for (const i of items) {
       expect(i.module, `${i.label}: módulo ${i.moduleKey}`).toBeTruthy();
       expect(i.action, `${i.label}: acción ${i.actionKey}`).toBeTruthy();
@@ -126,7 +126,7 @@ describe("Fase 2 - Matriz rol por entrada del menú", () => {
   // Foto de lo que ve cada rol. Si cambia a propósito, actualizar esta tabla y decirlo en el commit.
   const TODAS = items.map((i) => i.label);
   const sin = (...quitar: string[]) => TODAS.filter((l) => !quitar.includes(l));
-  const CONTABLES = ["Centro de Comandos", "Semáforo de Riesgo", "Reporte de Riesgo", "Planes de Pago", "Calendario Fiscal", "Reporte Consejo", "Antigüedad de Saldos"];
+  const CONTABLES = ["Centro de Comandos", "Riesgo", "Planes de Pago", "Calendario Fiscal", "Reporte Consejo", "Antigüedad de Saldos"];
 
   const ESPERADO: Record<Exclude<UserRole, "admisiones">, string[]> = {
     super_admin: TODAS,

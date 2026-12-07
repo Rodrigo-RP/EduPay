@@ -17,7 +17,7 @@ const ROLES: Record<string, string> = {
   asistente: "qa.asistente@qa.test",
 };
 const RUTAS = [
-  "/", "/admin", "/dashboard-admisiones", "/dashboard-caja", "/estudiantes", "/familias", "/usuarios", "/cargos", "/pagos",
+  "/", "/admin", "/dashboard-admisiones", "/estudiantes", "/familias", "/usuarios", "/cargos", "/pagos",
   "/cuentas-por-cobrar", "/catalogo-productos", "/becas", "/notificaciones", "/reportes", "/configuracion", "/configuracion-inicial",
   "/configuracion-pagos-completa", "/emision-cargos", "/asignacion-precios", "/importacion-datos", "/caja-conciliacion", "/fiscal-contable",
   "/reportes-financieros", "/reportes-admisiones", "/aprobaciones", "/historial", "/profile", "/comandos-contador", "/semaforo-riesgo",

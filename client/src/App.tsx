@@ -41,7 +41,6 @@ import ConfiguracionPagosCompleta from "@/pages/configuracion-pagos-completa";
 import Aprobaciones from "@/pages/aprobaciones";
 import DemoAprobaciones from "@/pages/demo-aprobaciones";
 import DashboardAdmisiones from "@/pages/dashboard-admisiones";
-import DashboardCaja from "@/pages/dashboard-caja";
 import ReportesFinancieros from "@/pages/reportes-financieros";
 import ReportesAdmisiones from "@/pages/reportes-admisiones";
 import RoleBasedDashboard from "@/components/RoleBasedDashboard";
@@ -50,7 +49,6 @@ import MigrationRefeerence from "@/components/unavailable-feature";
 import Historial from "@/pages/historial";
 import DemoSetup from "@/pages/demo-setup";
 import CentroComandos from "@/pages/centro-comandos";
-import SemaforoRiesgo from "@/pages/semaforo-riesgo";
 import PlanesPago from "@/pages/planes-pago";
 import CalendarioFinanciero from "@/pages/calendario-financiero";
 import ReporteConsejo from "@/pages/reporte-consejo";
@@ -125,7 +123,7 @@ function AuthenticatedRoutes() {
               <Route path="/centro-comandos" component={CentroComandos} />
               <Route path="/comandos-contador" component={CentroComandos} />
               <Route path="/configuracion-pagos-completa" component={ConfiguracionPagosCompleta} />
-              <Route path="/semaforo-riesgo" component={SemaforoRiesgo} />
+              <Route path="/semaforo-riesgo">{() => <Redirect to="/reporte-riesgo" />}</Route>
               <Route path="/planes-pago" component={PlanesPago} />
               <Route path="/calendario-financiero" component={CalendarioFinanciero} />
               <Route path="/reporte-consejo" component={ReporteConsejo} />
@@ -167,7 +165,6 @@ function AuthenticatedRoutes() {
               <Route path="/" component={getRoleBasedDashboard()} />
               <Route path="/admin" component={AdminDashboard} />
               <Route path="/dashboard-admisiones" component={DashboardAdmisiones} />
-              <Route path="/dashboard-caja" component={DashboardCaja} />
               <Route path="/estudiantes" component={Estudiantes} />
               <Route path="/familias" component={Familias} />
               <Route path="/usuarios" component={UsuariosUnificado} />
@@ -196,7 +193,7 @@ function AuthenticatedRoutes() {
               <Route path="/profile" component={Profile} />
               <Route path="/demo-setup" component={DemoSetup} />
               <Route path="/comandos-contador" component={CentroComandos} />
-              <Route path="/semaforo-riesgo" component={SemaforoRiesgo} />
+              <Route path="/semaforo-riesgo">{() => <Redirect to="/reporte-riesgo" />}</Route>
               <Route path="/planes-pago" component={PlanesPago} />
               <Route path="/calendario-financiero" component={CalendarioFinanciero} />
               <Route path="/reporte-consejo" component={ReporteConsejo} />

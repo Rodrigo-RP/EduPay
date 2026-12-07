@@ -3,6 +3,7 @@ import { schoolCycleForDate } from "../lib/charge-period";
 import { familyNumber } from "../lib/family-service";
 import { isIsoCalendarDate } from "../lib/config-input";
 import { OPEN_BALANCES_SQL, portfolioTotalsSql, studentRiskSql } from "../lib/portfolio";
+import { computeRiesgoScore } from "./conciliacion";
 import { COBRADO_SQL, FECHA_PAGO_SQL, cicloEscolarActual, indiceMorosidad, tasaCobro } from "../lib/cifras";
 import type { Express } from "express";
 import { centavos, FinancialInputError, installments, isoFinancialDate, monthlyDueDate, splitInstallments } from "../lib/financial-input";
@@ -937,13 +938,11 @@ export function registerMiscRoutes(app: Express): void {
         studentRiskSql({ nameExpr: "CONCAT(s.nombres, ' ', s.apellido_paterno)", limit: 200 }),
         [campusId],
       );
-      const familias = (rows.rows as any[]).map(f => {
-        const diasVencido = Number(f.dias_vencido||0), adeudo = Number(f.adeudo_centavos||0), tasaPago = Number(f.tasa_pago_historica||0);
-        let score = 100;
-        score -= Math.min(diasVencido, 40);
-        if (adeudo > 500000) score -= 20; else if (adeudo > 200000) score -= 10;
-        score = Math.round(Math.max(0, Math.min(100, score - (100-tasaPago)*0.3)));
-        return { ...f, adeudo_centavos: adeudo, dias_vencido: diasVencido, tasa_pago_historica: tasaPago, score, semaforo: score>=75?"verde":score>=50?"amarillo":"rojo", historial_descripcion: tasaPago>=90?"Excelente historial":tasaPago>=70?"Historial regular":"Historial irregular" };
+      // Misma fórmula que /api/riesgo/semaforo/:campusId y /api/reportes/riesgo (computeRiesgoScore): una sola definición de score.
+      const familias = (rows.rows as any[]).map(fila => {
+        const diasVencido = Number(fila.dias_vencido || 0), adeudo = Number(fila.adeudo_centavos || 0), tasaPago = Number(fila.tasa_pago_historica || 0);
+        const { score, semaforo, historial_descripcion } = computeRiesgoScore({ diasVencido, adeudoCentavos: adeudo, tasaPago });
+        return { ...fila, adeudo_centavos: adeudo, dias_vencido: diasVencido, tasa_pago_historica: tasaPago, score, semaforo, historial_descripcion };
       });
       res.json(familias);
     } catch (error: any) {
@@ -994,7 +993,7 @@ export function registerMiscRoutes(app: Express): void {
 
   // ── ENDPOINTS ADICIONALES FALTANTES ──────────────────────────────────────
 
-  // /api/receivables — alias para cuentas por cobrar (dashboard-caja)
+  // /api/receivables — alias para cuentas por cobrar
   app.get("/api/receivables", authenticateToken, async (req, res) => {
     try {
       if (!hasPermissionForUser((req as any).user, MODULES.RECEIVABLES, ACTIONS.READ)) {

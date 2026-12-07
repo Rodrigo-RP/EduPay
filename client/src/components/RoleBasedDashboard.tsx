@@ -1,7 +1,6 @@
 import { useAuth } from "@/hooks/use-auth";
 import { UserRole } from "@shared/permissions";
 import DashboardAdmisiones from "@/pages/dashboard-admisiones";
-import DashboardContador from "@/pages/dashboard-contador";
 import AdminDashboard from "@/pages/admin-dashboard";
 
 /**
@@ -25,12 +24,9 @@ export default function RoleBasedDashboard() {
       return <DashboardAdmisiones />;
     
     case 'contador_general':
-      // Dashboard enfocado en reportes financieros y contables
-      return <DashboardContador />;
-    
     case 'auxiliar_contable':
-      // Dashboard contable con acceso limitado
-      return <DashboardContador />;
+      // Mismo dashboard que administración: el servidor ya entrega las cifras financieras con el permiso de dashboard del rol.
+      return <AdminDashboard />;
     
     case 'asistente':
       // Dashboard simplificado con información básica

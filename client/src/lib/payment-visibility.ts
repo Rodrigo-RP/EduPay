@@ -30,6 +30,9 @@ export function canViewPaymentStatus(role: string, status: string): boolean {
   }
 }
 
+/** El pago ya entró (estado cobrado). Misma definición que el servidor: 'exitoso'. */
+export const isPaymentCollected = (status: string): boolean => COBRADO.includes(status);
+
 export function paymentStatusLabel(status: string): string {
   if (COBRADO.includes(status)) return "Exitoso";
   return status === "pendiente" ? "Pendiente" : "Fallido";

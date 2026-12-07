@@ -65,7 +65,6 @@ const allowed = (keys: Key[]) => (key: Key) => keys.includes(key);
 const MATRIX: Array<{ id: string; path: string; allow: Key[] }> = [
   { id: "MG-01 receivables", path: "/api/receivables", allow: ["SA", "AG", "AC", "CG", "AX"] },
   { id: "MG-01 caja", path: "/api/caja", allow: ["SA", "AG", "AC", "CG", "AX"] },
-  { id: "MG-01 dashboard contador", path: "/api/dashboard/contador", allow: ["SA", "AG", "AC", "CG", "AX"] },
   { id: "MG-01 excepciones", path: "/api/conciliacion/excepciones", allow: ["SA", "AG", "AC", "CG", "AX"] },
   { id: "MG-01 excepciones/count", path: "/api/conciliacion/excepciones/count", allow: ["SA", "AG", "AC", "CG", "AX"] },
   { id: "MG-02 admin/charges", path: "/api/admin/charges", allow: ["SA", "AG", "AC", "CG", "AX", "AD", "AS"] },

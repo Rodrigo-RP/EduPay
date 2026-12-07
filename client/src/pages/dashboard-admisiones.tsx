@@ -1,10 +1,11 @@
-import { schoolDate, SCHOOL_TIME_ZONE } from "@shared/school-date";
+import { schoolDate } from "@shared/school-date";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useRoleBasedData } from "@/hooks/useRoleBasedData";
+import { canViewPaymentConcept, isPaymentCollected } from "@/lib/payment-visibility";
 import { useInstitution } from "@/hooks/use-institution";
 import { 
   Users, 
@@ -24,8 +25,6 @@ import {
 export default function DashboardAdmisiones() {
   const { 
     filterPaymentData, 
-    filterChargesData, 
-    canViewMetric,
     getDashboardTitle,
     getDashboardDescription 
   } = useRoleBasedData();
@@ -37,15 +36,9 @@ export default function DashboardAdmisiones() {
   });
 
   // Obtener datos de pagos (filtrados por rol)
-  const { data: payments = [], isLoading: paymentsLoading, isError: paymentsError } = useQuery<any[]>({
+  const { data: payments = [], isLoading: paymentsLoading } = useQuery<any[]>({
     queryKey: ['/api/payments'],
     select: (data) => filterPaymentData(data)
-  });
-
-  // Obtener datos de cargos (filtrados por rol)
-  const { data: charges = [], isLoading: chargesLoading, isError: chargesError } = useQuery<any[]>({
-    queryKey: ['/api/charges'],
-    select: (data) => filterChargesData(data)
   });
 
   // Obtener datos de becas (lista de becas individuales)
@@ -53,9 +46,10 @@ export default function DashboardAdmisiones() {
     queryKey: ['/api/scholarships']
   });
 
-  // Reporte de admisiones con estadísticas de becas reales
+  // Reporte de admisiones (RPT-04): becas e inscripciones calculadas en el servidor. Reemplaza a /api/admin/admissions-report,
+  // que ya no existe. Admisiones no tiene permiso sobre /api/payments, así que las inscripciones salen de aquí.
   const { data: admissionsReport } = useQuery<any>({
-    queryKey: ['/api/admin/admissions-report']
+    queryKey: ['/api/reportes/admisiones']
   });
 
   // Obtener datos de CRM (prospectos)
@@ -63,14 +57,19 @@ export default function DashboardAdmisiones() {
     queryKey: ['/api/crm/prospects']
   });
 
+  // Forma real de /api/payments: monto_centavos, metodo, fecha_pago (día escolar) y charge.{concept.nombre, student.nombre_completo}.
+  const pesos = (p: any) => Number(p.monto_centavos || 0) / 100;
+  const esPagoDeInscripcion = (p: any) =>
+    isPaymentCollected(p.estado) && canViewPaymentConcept("admisiones", p.charge?.concept?.nombre ?? "");
+
   // Calcular métricas específicas para Admisiones
   const admissionMetrics = {
     totalStudents: students.length,
     newEnrollments: students.filter(s => s.status === 'activo' && new Date(s.created_at) > new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)).length,
-    enrollmentRevenue: payments
-      .filter(p => p.concept?.name?.toLowerCase().includes('inscripcion') || p.concept?.name?.toLowerCase().includes('inscription'))
-      .reduce((sum, p) => sum + p.amount, 0),
-    activeScholarships: admissionsReport?.becas?.total_activas ?? scholarships.filter(s => s.estado === 'activa').length,
+    enrollmentRevenue: admissionsReport?.resumen?.inscripciones
+      ? Number(admissionsReport.resumen.inscripciones.monto_centavos || 0) / 100
+      : payments.filter(esPagoDeInscripcion).reduce((sum, p) => sum + pesos(p), 0),
+    activeScholarships: admissionsReport?.resumen?.alumnos_con_beca ?? scholarships.filter(s => s.estado === 'activa').length,
     pendingEnrollments: prospects.filter(p => p.status === 'interested' || p.status === 'pending').length,
     completedEnrollments: prospects.filter(p => p.status === 'enrolled').length,
     totalProspects: prospects.length,
@@ -88,14 +87,13 @@ export default function DashboardAdmisiones() {
   // Filtrar pagos de inscripción del mes actual
   const currentMonthEnrollmentPayments = payments.filter(p => {
     const currentMonth = schoolDate().slice(0, 7);
-    const paymentMonth = schoolDate(p.created_at).slice(0, 7);
-    return paymentMonth === currentMonth && 
-           (p.concept?.name?.toLowerCase().includes('inscripcion') || p.concept?.name?.toLowerCase().includes('inscription'));
+    const paymentMonth = String(p.fecha_pago ?? "").slice(0, 7);
+    return paymentMonth === currentMonth && esPagoDeInscripcion(p);
   });
 
 
 
-  if (studentsLoading || paymentsLoading || chargesLoading || scholarshipsLoading || prospectsLoading) {
+  if (studentsLoading || paymentsLoading || scholarshipsLoading || prospectsLoading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
@@ -106,7 +104,8 @@ export default function DashboardAdmisiones() {
     );
   }
 
-  if (studentsError || paymentsError || chargesError) {
+  // Pagos y cargos son opcionales aquí: admisiones no tiene permiso sobre /api/payments y no debe ver un error por eso.
+  if (studentsError) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center space-y-3">
@@ -384,7 +383,7 @@ export default function DashboardAdmisiones() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold text-purple-600">
-                  ${(((admissionsReport?.becas?.monto_total_descuento_centavos ?? 0) / 100)).toLocaleString("es-MX", { maximumFractionDigits: 0 })}
+                  ${(((admissionsReport?.resumen?.monto_descuento_centavos ?? 0) / 100)).toLocaleString("es-MX", { maximumFractionDigits: 0 })}
                 </div>
                 <p className="text-sm text-gray-500">Descuentos otorgados</p>
               </CardContent>
@@ -396,7 +395,7 @@ export default function DashboardAdmisiones() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold text-blue-600">
-                  {admissionsReport?.becas?.alumnos_con_beca ?? scholarships.filter(s => s.estado === 'activa').length}
+                  {admissionsReport?.resumen?.alumnos_con_beca ?? scholarships.filter(s => s.estado === 'activa').length}
                 </div>
                 <p className="text-sm text-gray-500">Con beca activa</p>
               </CardContent>
@@ -404,7 +403,7 @@ export default function DashboardAdmisiones() {
           </div>
 
           {/* Distribución por tipo de beca */}
-          {admissionsReport?.becas?.por_tipo?.length > 0 && (
+          {admissionsReport?.por_tipo_beca?.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle>Distribución por Tipo de Beca</CardTitle>
@@ -412,7 +411,7 @@ export default function DashboardAdmisiones() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-3">
-                  {admissionsReport.becas.por_tipo.map((tipo: any, i: number) => (
+                  {admissionsReport.por_tipo_beca.map((tipo: any, i: number) => (
                     <div key={i} className="flex items-center justify-between p-3 border rounded-lg bg-yellow-50">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 bg-yellow-100 rounded-full flex items-center justify-center">
@@ -500,7 +499,7 @@ export default function DashboardAdmisiones() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold text-green-600">
-                  ${currentMonthEnrollmentPayments.reduce((sum, p) => sum + p.amount, 0).toLocaleString()}
+                  ${currentMonthEnrollmentPayments.reduce((sum, p) => sum + pesos(p), 0).toLocaleString("es-MX")}
                 </div>
                 <p className="text-sm text-gray-500">Inscripciones cobradas</p>
               </CardContent>
@@ -522,14 +521,14 @@ export default function DashboardAdmisiones() {
                         <DollarSign className="w-5 h-5 text-green-600" />
                       </div>
                       <div>
-                        <p className="font-medium">{payment.student?.nombre_completo}</p>
-                        <p className="text-sm text-gray-500">{payment.concept?.name} • {payment.method}</p>
+                        <p className="font-medium">{payment.charge?.student?.nombre_completo}</p>
+                        <p className="text-sm text-gray-500">{payment.charge?.concept?.nombre} • {payment.metodo}</p>
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="font-medium text-green-600">${payment.amount.toLocaleString()}</p>
+                      <p className="font-medium text-green-600">${pesos(payment).toLocaleString("es-MX")}</p>
                       <p className="text-sm text-gray-500">
-                        {new Date(payment.created_at).toLocaleDateString("es-MX", { timeZone: SCHOOL_TIME_ZONE })}
+                        {String(payment.fecha_pago ?? "").slice(0, 10)}
                       </p>
                     </div>
                   </div>

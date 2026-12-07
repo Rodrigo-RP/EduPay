@@ -252,17 +252,6 @@ export const KNOWLEDGE_BASE: KnowledgeModule[] = [
     roles: ["super_admin","administrador_general","administrador_campus"],
   },
   {
-    route: "/semaforo-riesgo",
-    label: "Semáforo de Riesgo",
-    description: "Indicadores de riesgo financiero por campus y grupo de alumnos.",
-    keywords: [
-      "semaforo", "riesgo", "riesgo financiero", "indicador de riesgo",
-      "alumnos en riesgo", "morosidad alta", "semáforo", "nivel de riesgo",
-      "alerta de riesgo", "rojo", "amarillo", "verde", "cartera vencida"
-    ],
-    roles: ["super_admin","administrador_general","contador_general"],
-  },
-  {
     route: "/planes-pago",
     label: "Planes de Pago",
     description: "Creación y seguimiento de planes de pago a meses para familias.",
@@ -376,16 +365,6 @@ export const KNOWLEDGE_BASE: KnowledgeModule[] = [
     ],
     roles: ["super_admin","administrador_general","admisiones"],
   },
-  {
-    route: "/dashboard-caja",
-    label: "Dashboard de Caja",
-    description: "Resumen del día de caja: ingresos, pagos recibidos y saldo.",
-    keywords: [
-      "dashboard caja", "resumen de caja", "ingresos del dia", "caja del dia",
-      "cuanto entrò hoy", "resumen diario", "cierre del dia"
-    ],
-    roles: ["super_admin","administrador_general","administrador_campus","contador_general","auxiliar_contable"],
-  },
 
   // ── Catálogo de reportes (RPT-04, RPT-07, RPT-08) — antes sin cobertura ──
 
@@ -416,15 +395,14 @@ export const KNOWLEDGE_BASE: KnowledgeModule[] = [
     roles: ["super_admin","administrador_general","administrador_campus","contador_general","auxiliar_contable"],
   },
   {
-    // Distinción respecto a /semaforo-riesgo:
-    //   Semáforo = dashboard operativo en tiempo real, filtrado client-side.
-    //   Reporte de Riesgo = reporte formal exportable con scoring por alumno.
-    // Keywords deliberadamente distintos: "reporte", "scoring", "exportar", "detalle"
-    // nunca aparecen en las keywords de /semaforo-riesgo.
+    // Pantalla única de Riesgo: absorbe al antiguo Semáforo de Riesgo (/semaforo-riesgo ahora redirige aquí).
     route: "/reporte-riesgo",
-    label: "Reporte de Riesgo de Cobranza",
-    description: "Scoring predictivo de riesgo por alumno con semáforo exportable a Excel y PDF.",
+    label: "Riesgo",
+    description: "Riesgo de cobranza por alumno: semáforo, filtros, scoring y exportación a Excel y PDF.",
     keywords: [
+      "semaforo", "semáforo", "riesgo", "riesgo financiero", "indicador de riesgo",
+      "alumnos en riesgo", "morosidad alta", "nivel de riesgo", "alerta de riesgo",
+      "rojo", "amarillo", "verde", "cartera vencida",
       "reporte de riesgo", "scoring de riesgo",
       "reporte formal riesgo", "exportar riesgo",
       "detalle de riesgo", "riesgo por alumno", "reporte scoring",
@@ -591,7 +569,6 @@ const ROUTE_LABELS: Record<string, string> = {
   "/reportes-financieros": "Reportes Financieros",
   "/importacion-datos": "Importación de Datos",
   "/aprobaciones": "Aprobaciones",
-  "/semaforo-riesgo": "Semáforo de Riesgo",
   "/planes-pago": "Planes de Pago",
   "/calendario-financiero": "Calendario Fiscal",
   "/configuracion": "Configuración",
@@ -600,7 +577,7 @@ const ROUTE_LABELS: Record<string, string> = {
   // Rutas agregadas al cerrar advertencia §9.1
   "/reportes-admisiones":          "Reportes de Admisiones",
   "/reporte-antiguedad-saldos":    "Antigüedad de Saldos",
-  "/reporte-riesgo":               "Reporte de Riesgo de Cobranza",
+  "/reporte-riesgo":               "Riesgo",
   "/comandos-contador":            "Comandos del Contador",
   "/configuracion-inicial":        "Configuración Inicial",
   "/configuracion-pagos-completa": "Configuración de Pagos",

@@ -157,7 +157,6 @@ const PAGE_LABELS: Record<string, string> = {
   "/reportes-financieros": "Reportes Financieros",
   "/importacion-datos": "Importación de Datos",
   "/aprobaciones": "Aprobaciones",
-  "/semaforo-riesgo": "Semáforo de Riesgo",
   "/planes-pago": "Planes de Pago",
   "/calendario-financiero": "Calendario Fiscal",
   "/configuracion": "Configuración",

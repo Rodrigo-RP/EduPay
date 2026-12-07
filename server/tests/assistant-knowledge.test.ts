@@ -312,18 +312,17 @@ describe("matchIntent — catálogo de reportes RPT-01..RPT-08", () => {
     expect(r.navigate?.route).toBe("/reporte-riesgo");
   });
 
-  // ── Desambiguación: semáforo-riesgo vs reporte-riesgo ──────────────────────
-  // "semáforo" → dashboard operativo en tiempo real  → /semaforo-riesgo
-  // "reporte"/"scoring"/"exportar" → reporte formal  → /reporte-riesgo
+  // ── Riesgo: el Semáforo se fusionó en la pantalla única /reporte-riesgo (07-dic-2026) ──
+  // "semáforo", "indicador", "reporte", "scoring" y "exportar" llevan todos a /reporte-riesgo.
 
-  it("Disambigüación: 'semáforo de riesgo' → /semaforo-riesgo (no /reporte-riesgo)", () => {
+  it("Fusión: 'semáforo de riesgo' → /reporte-riesgo (el semáforo ya no es pantalla aparte)", () => {
     const r = matchIntent("quiero ver el semaforo de riesgo", "contador_general");
-    expect(r.navigate?.route).toBe("/semaforo-riesgo");
+    expect(r.navigate?.route).toBe("/reporte-riesgo");
   });
 
-  it("Disambigüación: 'indicador de riesgo financiero' → /semaforo-riesgo", () => {
+  it("Fusión: 'indicador de riesgo financiero' → /reporte-riesgo", () => {
     const r = matchIntent("indicador de riesgo financiero", "contador_general");
-    expect(r.navigate?.route).toBe("/semaforo-riesgo");
+    expect(r.navigate?.route).toBe("/reporte-riesgo");
   });
 
   it("Disambigüación: 'exportar reporte de riesgo' → /reporte-riesgo (no /semaforo-riesgo)", () => {

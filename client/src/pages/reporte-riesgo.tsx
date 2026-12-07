@@ -1,8 +1,8 @@
 /**
  * RPT-08 — Reporte de Riesgo de Cobranza
  *
- * Reporte formal (server-side, exportable Excel/PDF) que complementa el
- * Semáforo de Riesgo operativo (/semaforo-riesgo).
+ * Pantalla única de Riesgo (server-side, exportable Excel/PDF). Absorbió al antiguo
+ * Semáforo de Riesgo: /semaforo-riesgo ahora redirige aquí.
  *
  * Guard: RECEIVABLES.READ (mismo que el semáforo).
  * Exportar: REPORTS.EXPORT.
@@ -134,7 +134,7 @@ export default function ReporteRiesgo() {
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
-            <span className="mr-2">🛡️</span>Reporte de Riesgo de Cobranza
+            <span className="mr-2">🛡️</span>Riesgo de Cobranza
           </h1>
           <p className="text-slate-500 text-sm mt-1">
             Scoring predictivo por alumno — exportable · {detalle.length} registros

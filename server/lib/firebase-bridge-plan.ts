@@ -44,6 +44,10 @@ export interface BridgeTutor {
   email: string | null;
   telefono: string | null;
   telefonoCasa: string | null;
+  /** Opcionales: el Dashboard manda sobre estos datos del tutor (ver docs/PUENTE-DATOS-TUTOR.md). */
+  curp?: string | null;
+  /** padre, madre u otro (también se acepta tutor, que equivale a otro). */
+  tipoTutor?: string | null;
 }
 
 /** Personal del Dashboard. Solo se propone como candidato; nunca recibe acceso ni rol desde aquí. */
@@ -102,8 +106,12 @@ export interface LocalState {
   campusByNivel: ReadonlyMap<string, number>;
   /** uid → alumno ya enlazado (`firebase_students`). */
   studentByUid: ReadonlyMap<string, LocalStudent>;
-  /** uid → tutor ya enlazado (`external_identities`, proveedor firebase). */
-  guardianByUid: ReadonlyMap<string, { guardianId: number; email: string | null }>;
+  /** uid → tutor ya enlazado (`external_identities`, proveedor firebase). `current` trae sus datos actuales para comparar. */
+  guardianByUid: ReadonlyMap<string, { guardianId: number; email: string | null; current?: LocalGuardianData }>;
+  /** CURP (mayúsculas) → tutor que la tiene, para no duplicarla. Opcional. */
+  guardianCurpOwners?: ReadonlyMap<string, number>;
+  /** Correo (minúsculas) → tutor que lo tiene, para no duplicarlo. Opcional. */
+  guardianEmailOwners?: ReadonlyMap<string, number>;
   /** Pares `studentId:guardianId` que ya existen en `student_guardian`. */
   existingLinks: ReadonlySet<string>;
   /** Alumnos locales sin enlace de Firebase, por nombre normalizado + campus (para no duplicar altas manuales). */
@@ -117,6 +125,17 @@ export interface LocalState {
    * cuando el Dashboard declara EXPLÍCITAMENTE la baja. Opcional: sin él, la sincronización no desactiva a nadie.
    */
   linkedStaffUsers?: ReadonlyMap<string, LocalLinkedUser>;
+}
+
+/** Datos del tutor en EduPay que el Dashboard maneja; se comparan con el puente para decidir si se actualizan. */
+export interface LocalGuardianData {
+  tipoGuardian: string | null;
+  nombres: string | null;
+  apellidoPaterno: string | null;
+  apellidoMaterno: string | null;
+  curp: string | null;
+  celular: string | null;
+  telefonoCasa: string | null;
 }
 
 export interface LocalLinkedUser {
@@ -227,6 +246,18 @@ export interface GuardianCreate {
   campus_id: number;
   /** La identidad (firebase, uid) ya existe ligada a un usuario del sistema (personal que también es padre): se completa con este tutor en vez de crear otra. */
   existingUserIdentity?: boolean;
+  /** Solo si el Dashboard la envía y es válida. */
+  curp?: string;
+  /** Solo si el Dashboard lo envía y es válido; sin él se crea como 'tutor'. */
+  tipo_guardian?: string;
+}
+
+/** Cambios que el Dashboard impone a un tutor ya enlazado. Solo trae los campos cuyo valor del Dashboard es distinto y no está vacío. */
+export interface GuardianUpdate {
+  guardianId: number;
+  uid: string;
+  fields: Partial<{ nombres: string; apellido_paterno: string; apellido_materno: string; nombre_completo: string; curp: string;
+    celular: string; telefono_casa_oficina: string; email: string; tipo_guardian: string }>;
 }
 
 export interface NewFamily {
@@ -245,6 +276,8 @@ export interface SyncReport {
   /** Alumnos existentes a los que se les llenarán CURP, fecha de nacimiento o correo institucional que hoy están vacíos en EduPay. */
   studentsPersonalDataToFill: number;
   guardiansToCreate: number;
+  /** Tutores ya enlazados cuyos datos del Dashboard (nombre, CURP, correo, teléfonos, tipo) difieren de EduPay: el Dashboard manda. */
+  guardiansToUpdate: number;
   linksToCreate: number;
   familiesToCreate: number;
   alumnosConVariosTutores: number;
@@ -291,6 +324,12 @@ export type WarningKey =
   | "datoPersonalDistinto"
   /** Persona del personal (usuario de EduPay) que el Dashboard también lista como padre: se le crea el tutor y se completa su identidad. Informativo. */
   | "tutorEsUsuarioDelSistema"
+  /** CURP o tipo de tutor con formato inválido en el puente: se ignora y se cuenta. */
+  | "curpTutorInvalidaEnPuente"
+  | "tipoTutorInvalidoEnPuente"
+  /** La CURP o el correo del Dashboard ya los tiene otro tutor de EduPay: no se aplica ese dato; alguien decide. */
+  | "curpTutorEnUsoPorOtro"
+  | "correoTutorEnUsoPorOtro"
   /** Un superadministrador de la plataforma figura de baja en el Dashboard: nunca se desactiva solo; lo decide una persona. */
   | "superadminEnBajaEnDashboard";
 
@@ -302,6 +341,7 @@ export interface SyncPlan {
   studentCreates: StudentCreate[];
   studentUpdates: StudentUpdate[];
   guardianCreates: GuardianCreate[];
+  guardianUpdates: GuardianUpdate[];
   families: NewFamily[];
   /** Alumno y tutor por uid; se resuelven a ids al aplicar. */
   links: Array<{ studentUid: string; guardianUid: string }>;
@@ -332,6 +372,7 @@ const emptyWarnings = (): Record<WarningKey, number> => ({
   vinculosLocalesAusentesEnPuente: 0, alumnosLocalesAusentesEnPuente: 0, correoDeTutorCambio: 0, alumnosNuevosEnBaja: 0,
   telefonoOmitidoPorLargo: 0, personalLocalAusenteEnPuente: 0, superadminEnBajaEnDashboard: 0,
   curpInvalidaEnPuente: 0, fechaNacimientoInvalidaEnPuente: 0, correoInstitucionalInvalidoEnPuente: 0, datoPersonalDistinto: 0, tutorEsUsuarioDelSistema: 0,
+  curpTutorInvalidaEnPuente: 0, tipoTutorInvalidoEnPuente: 0, curpTutorEnUsoPorOtro: 0, correoTutorEnUsoPorOtro: 0,
 });
 
 /** CURP con formato oficial, en mayúsculas; null si viene vacía o inválida (`invalid` distingue ambas). */
@@ -350,6 +391,18 @@ function readBirthDate(raw: string | null | undefined): { value: string | null; 
   const ok = !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v && d.getUTCFullYear() >= 1990 && d.getTime() <= Date.now();
   return ok ? { value: v, invalid: false } : { value: null, invalid: true };
 }
+
+/** Tipo de tutor del Dashboard → valor del formulario de EduPay (padre, madre u otro). 'tutor' equivale a otro. */
+function readTipoTutor(raw: string | null | undefined): { value: "padre" | "madre" | "otro" | null; invalid: boolean } {
+  const v = norm(raw);
+  if (!v) return { value: null, invalid: false };
+  if (v === "padre" || v === "madre") return { value: v, invalid: false };
+  if (v === "otro" || v === "otra" || v === "tutor" || v === "tutora") return { value: "otro", invalid: false };
+  return { value: null, invalid: true };
+}
+
+/** Últimos diez dígitos de un teléfono: sirve para no tratar +52 7757716625 y 7757716625 como valores distintos. */
+const phoneDigits = (v: string | null | undefined): string => clean(v).replace(/D/g, "").slice(-10);
 
 function readEmail(raw: string | null | undefined): { value: string | null; invalid: boolean } {
   const v = clean(raw).toLowerCase();
@@ -386,10 +439,10 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
   const skipped = emptySkips();
   const warnings = emptyWarnings();
   const empty = (): SyncPlan => ({
-    tenantId: local.tenantId, studentCreates: [], studentUpdates: [], guardianCreates: [], families: [], links: [], staffUpserts: [],
+    tenantId: local.tenantId, studentCreates: [], studentUpdates: [], guardianCreates: [], guardianUpdates: [], families: [], links: [], staffUpserts: [],
     userDeactivations: [],
     report: {
-      generadoEn: payload.generadoEn, studentsToCreate: 0, studentsToUpdate: 0, studentsBaja: 0, studentsPersonalDataToFill: 0, guardiansToCreate: 0,
+      generadoEn: payload.generadoEn, studentsToCreate: 0, studentsToUpdate: 0, studentsBaja: 0, studentsPersonalDataToFill: 0, guardiansToCreate: 0, guardiansToUpdate: 0,
       linksToCreate: 0, familiesToCreate: 0, alumnosConVariosTutores: 0, staffToCreate: 0, staffToUpdate: 0, usersToDeactivate: 0,
       guards: evaluateGuards({ studentsToBaja: 0, activeStudents: 0, usersToDeactivate: 0, activeLinkedUsers: 0 }),
       skipped, warnings,
@@ -546,12 +599,65 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
     };
     const existingUserIdentity = local.linkedStaffUsers?.has(uid) === true;
     if (existingUserIdentity) warnings.tutorEsUsuarioDelSistema++;
+    const curp = readCurp(t.curp);
+    if (curp.invalid) warnings.curpTutorInvalidaEnPuente++;
+    const curpOwner = curp.value ? local.guardianCurpOwners?.get(curp.value) : undefined;
+    if (curpOwner !== undefined) warnings.curpTutorEnUsoPorOtro++;
+    const tipo = readTipoTutor(t.tipoTutor);
+    if (tipo.invalid) warnings.tipoTutorInvalidoEnPuente++;
     guardianCreates.push({
       uid, nombres: clean(t.nombre) || nombre, apellido_paterno: orNull(t.primerApellido), apellido_materno: orNull(t.segundoApellido),
       nombre_completo: nombre || clean(t.email), email: clean(t.email).toLowerCase(), celular: phone(t.telefono),
       telefono_casa_oficina: phone(t.telefonoCasa), campus_id: campusId,
       ...(existingUserIdentity ? { existingUserIdentity: true } : {}),
+      ...(curp.value && curpOwner === undefined ? { curp: curp.value } : {}),
+      ...(tipo.value ? { tipo_guardian: tipo.value } : {}),
     });
+  }
+
+  // 6b. Tutores ya enlazados: el Dashboard MANDA sobre nombre, CURP, correo, teléfonos y tipo. Solo se aplica un valor del
+  //     Dashboard que no esté vacío y sea distinto (un dato ausente en el Dashboard no borra el de EduPay). Si la CURP o el
+  //     correo ya los tiene otro tutor de EduPay, ese dato no se aplica y se cuenta. Los datos que el Dashboard no tiene
+  //     (RFC, domicilio, contacto de emergencia) nunca se tocan.
+  const guardianUpdates: GuardianUpdate[] = [];
+  for (const [uid, t] of Array.from(acceptedTutors).sort(([a], [b]) => a.localeCompare(b))) {
+    const linked = local.guardianByUid.get(uid);
+    const cur = linked?.current;
+    if (!linked || !cur) continue;
+    const fields: GuardianUpdate["fields"] = {};
+    const nombres = clean(t.nombre);
+    const paterno = clean(t.primerApellido);
+    const materno = clean(t.segundoApellido);
+    if (nombres && nombres !== clean(cur.nombres)) fields.nombres = nombres;
+    if (paterno && paterno !== clean(cur.apellidoPaterno)) fields.apellido_paterno = paterno;
+    if (materno && materno !== clean(cur.apellidoMaterno)) fields.apellido_materno = materno;
+    if (fields.nombres || fields.apellido_paterno || fields.apellido_materno) {
+      fields.nombre_completo = [fields.nombres ?? clean(cur.nombres), fields.apellido_paterno ?? clean(cur.apellidoPaterno), fields.apellido_materno ?? clean(cur.apellidoMaterno)]
+        .filter(Boolean).join(" ");
+    }
+    const curp = readCurp(t.curp);
+    if (curp.invalid) warnings.curpTutorInvalidaEnPuente++;
+    if (curp.value && curp.value !== clean(cur.curp).toUpperCase()) {
+      const owner = local.guardianCurpOwners?.get(curp.value);
+      if (owner !== undefined && owner !== linked.guardianId) warnings.curpTutorEnUsoPorOtro++;
+      else fields.curp = curp.value;
+    }
+    const email = readEmail(t.email);
+    if (email.value && email.value !== clean(linked.email).toLowerCase()) {
+      const owner = local.guardianEmailOwners?.get(email.value);
+      if (owner !== undefined && owner !== linked.guardianId) warnings.correoTutorEnUsoPorOtro++;
+      else fields.email = email.value;
+    }
+    const celular = orNull(t.telefono);
+    if (celular && celular.length > PHONE_MAX_LENGTH) warnings.telefonoOmitidoPorLargo++;
+    else if (celular && phoneDigits(celular) !== phoneDigits(cur.celular)) fields.celular = celular;
+    const casa = orNull(t.telefonoCasa);
+    if (casa && casa.length > PHONE_MAX_LENGTH) warnings.telefonoOmitidoPorLargo++;
+    else if (casa && phoneDigits(casa) !== phoneDigits(cur.telefonoCasa)) fields.telefono_casa_oficina = casa;
+    const tipo = readTipoTutor(t.tipoTutor);
+    if (tipo.invalid) warnings.tipoTutorInvalidoEnPuente++;
+    if (tipo.value && tipo.value !== cur.tipoGuardian) fields.tipo_guardian = tipo.value;
+    if (Object.keys(fields).length) guardianUpdates.push({ guardianId: linked.guardianId, uid, fields });
   }
 
   // 7. Vínculos nuevos y avisos de lo que desapareció del puente (no se borra).
@@ -629,7 +735,7 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
   const guards = evaluateGuards({ studentsToBaja, activeStudents, usersToDeactivate: userDeactivations.length, activeLinkedUsers });
 
   return {
-    tenantId: local.tenantId, studentCreates, studentUpdates, guardianCreates, families, links: newLinks, staffUpserts, userDeactivations,
+    tenantId: local.tenantId, studentCreates, studentUpdates, guardianCreates, guardianUpdates, families, links: newLinks, staffUpserts, userDeactivations,
     report: {
       generadoEn: payload.generadoEn,
       studentsToCreate: studentCreates.length,
@@ -637,6 +743,7 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
       studentsBaja: studentUpdates.filter((u) => u.fields.status === "baja").length + studentCreates.filter((c) => c.status === "baja").length,
       studentsPersonalDataToFill: studentUpdates.filter((u) => u.fields.curp || u.fields.fecha_nacimiento || u.fields.correo_institucional).length,
       guardiansToCreate: guardianCreates.length,
+      guardiansToUpdate: guardianUpdates.length,
       linksToCreate: newLinks.length,
       familiesToCreate: families.length,
       alumnosConVariosTutores: Array.from(tutorsPerStudent.values()).filter((n) => n > 1).length,

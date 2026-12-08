@@ -28,6 +28,7 @@ import { pool } from "../db";
 import { getFamilyGuardianIds, getGuardiansWithoutActiveFamilies } from "./family-access";
 import { CURP_RE } from "./validators";
 import { normalizeGuardianEmail, normalizeGuardianMobile } from "./guardian-contact";
+import { DASHBOARD_MANAGED_GUARDIAN_FIELDS } from "@shared/dashboard-managed-fields";
 
 // ── Interfaz de cliente DB (compatible con pool.connect() y PoolClient) ───────
 
@@ -101,8 +102,31 @@ const guardianFields = [
   "contacto_emergencia_telefono", "contacto_emergencia_relacion",
 ] as const;
 
-function normalizedTutor(raw: any): TutorInput {
+// Los campos que manda el Dashboard viven en shared/dashboard-managed-fields.ts (los usa también el formulario).
+
+/** Ids (de los dados) de tutores enlazados a una identidad de Firebase de esta escuela. */
+export async function dashboardManagedGuardianIds(db: DbClient, guardianIds: number[], tenantId: number): Promise<Set<number>> {
+  const ids = Array.from(new Set(guardianIds.filter((id) => Number.isInteger(id) && id > 0)));
+  if (!ids.length) return new Set();
+  const rows = await db.query(
+    `SELECT DISTINCT guardian_id FROM external_identities
+      WHERE tenant_id = $1 AND provider = 'firebase' AND guardian_id = ANY($2::int[])`,
+    [tenantId, ids],
+  );
+  return new Set(rows.rows.map((r) => Number(r.guardian_id)));
+}
+
+function normalizedTutor(raw: any, dashboardManaged = false): TutorInput {
   if (!raw || typeof raw !== "object") throw familyError("Tutor inválido");
+  if (dashboardManaged) {
+    // Se validan los datos complementarios con las mismas reglas; los campos del Dashboard se descartan sin validar
+    // (los valores de relleno solo satisfacen las reglas de obligatorios y nunca llegan a la base).
+    const base: any = { ...raw };
+    for (const key of DASHBOARD_MANAGED_GUARDIAN_FIELDS) delete base[key];
+    const tutor: any = normalizedTutor({ ...base, nombres: "x", apellido_paterno: "x", tipo_guardian: "otro" });
+    for (const key of DASHBOARD_MANAGED_GUARDIAN_FIELDS) delete tutor[key];
+    return tutor;
+  }
   const tutor: any = { ...raw };
   for (const key of guardianFields) {
     if (raw[key] != null && typeof raw[key] !== "string") throw familyError(`${key} debe ser texto`);
@@ -236,8 +260,12 @@ export async function manageFamily(
   if (operation === "status" && !["activo", "archivada"].includes(input?.status)) {
     throw familyError("Estatus de familia inválido");
   }
+  // Tutores de una edición enlazados al Dashboard: sus datos personales no se cambian desde EduPay.
+  const managedIds = operation === "update"
+    ? await dashboardManagedGuardianIds(pool, input.tutores.map((t: any) => Number(t?.guardian_id)), actor.tenantId)
+    : new Set<number>();
   if (operation !== "status") {
-    input = { ...input, tutores: input.tutores.map(normalizedTutor) };
+    input = { ...input, tutores: input.tutores.map((t: any) => normalizedTutor(t, managedIds.has(Number(t?.guardian_id)))) };
     const seen = new Set<string>();
     for (const tutor of input.tutores) {
       for (const key of [tutor.curp && `curp:${tutor.curp}`, tutor.correo_institucional_familiar && `email:${tutor.correo_institucional_familiar}`].filter(Boolean)) {
@@ -290,7 +318,10 @@ export async function manageFamily(
         const principal = beforeTutors.find(g => g.id === family.guardian_id_principal)
           || (beforeTutors.length === 1 ? beforeTutors[0] : null);
         const updatedPrincipal = input.tutores.find((t: any) => Number(t.guardian_id) === principal?.id);
-        requirePrincipalMobile(updatedPrincipal?.celular !== undefined ? updatedPrincipal : principal);
+        // El celular de un tutor del Dashboard se corrige allá: no se exige aquí para poder guardar sus datos complementarios.
+        if (!(principal && managedIds.has(principal.id))) {
+          requirePrincipalMobile(updatedPrincipal?.celular !== undefined ? updatedPrincipal : principal);
+        }
       }
     }
     if (operation !== "status") await rejectDuplicateTutors(client, input.tutores, actor);
@@ -347,7 +378,7 @@ export async function manageFamily(
         `UPDATE families SET nombre=$1, updated_at=NOW() WHERE id=$2 AND tenant_id=$3 AND campus_id=$4`,
         [input.nombre.trim(), familyId, actor.tenantId, actor.campusId],
       );
-      result = { id: familyId, nombre: input.nombre.trim() };
+      result = { id: familyId, nombre: input.nombre.trim(), guardian_ids_dashboard: Array.from(managedIds) };
     } else {
       if (input.status === "archivada") await assertNoFamilyDebt(client, familyId!, actor);
       await client.query(

@@ -78,6 +78,8 @@ const payloadSchema = z.object({
   tutores: z.array(z.object({
     uid: z.string().min(1), estado: z.enum(["activo", "baja"]), rol: nullableText, idEscuela: nullableText, nombre: nullableText,
     primerApellido: nullableText, segundoApellido: nullableText, email: nullableText, telefono: nullableText, telefonoCasa: nullableText,
+    // Opcionales (docs/PUENTE-DATOS-TUTOR.md): CURP y tipo de tutor (padre, madre u otro). El Dashboard manda sobre estos datos.
+    curp: nullableText.optional(), tipoTutor: nullableText.optional(),
   }).passthrough()),
   vinculos: z.array(z.object({
     tutorUid: z.string().min(1), alumnoUid: z.string().min(1), declaradoPorTutor: z.boolean(), declaradoPorAlumno: z.boolean(),

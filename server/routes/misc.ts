@@ -1433,7 +1433,8 @@ export function registerMiscRoutes(app: Express): void {
                     g.codigo_postal, g.municipio, g.estado,
                     g.contacto_emergencia_nombre, g.contacto_emergencia_telefono,
                     g.contacto_emergencia_relacion, sg.es_responsable_pago,
-                    sg.porcentaje_responsabilidad
+                    sg.porcentaje_responsabilidad,
+                    EXISTS (SELECT 1 FROM external_identities ei WHERE ei.guardian_id = g.id AND ei.provider = 'firebase') AS dashboard_vinculado
                FROM family_students fs
                JOIN student_guardian sg ON sg.student_id = fs.student_id
                JOIN guardians g ON g.id = sg.guardian_id

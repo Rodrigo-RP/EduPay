@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
+import { isDashboardManagedGuardianField, DASHBOARD_MANAGED_GUARDIAN_FIELDS } from "@shared/dashboard-managed-fields";
 
 // Sólo columnas existentes de guardians. No se capturan credenciales ni datos
 // fiscales de una entidad distinta al tutor en esta operación.
@@ -55,7 +56,8 @@ export function FamilyEditor({ family, onSaved, onClose }: {
     try {
       const payload: any = {
         nombre, tutores: tutores.map((t, index) => ({
-          ...t,
+          // Un tutor del Dashboard no manda sus datos personales: allá se editan y el servidor además los ignora.
+          ...Object.fromEntries(Object.entries(t).filter(([k]) => !(t.dashboard_vinculado && (DASHBOARD_MANAGED_GUARDIAN_FIELDS as readonly string[]).includes(k)))),
           es_responsable_pago: family ? Boolean(t.es_responsable_pago) : index === 0,
           porcentaje_responsabilidad: family ? t.porcentaje_responsabilidad : index === 0 ? 100 : 0,
         })),
@@ -74,6 +76,7 @@ export function FamilyEditor({ family, onSaved, onClose }: {
       <p id="family-editor-description" className="text-sm text-slate-600">
         El número de familia lo asigna el servidor. Puede haber un solo tutor, sin obligación de que sea el padre.
         El correo es opcional. El tutor principal debe tener celular de diez dígitos, con prefijo +52 opcional; los demás pueden no tenerlo.
+        Los datos de un tutor que vienen del Dashboard aparecen bloqueados: se editan allá. Domicilio, RFC y contacto de emergencia se capturan aquí.
       </p>
       <form onSubmit={submit} className="space-y-5">
         <Label htmlFor="family-name">Nombre de la familia</Label>
@@ -84,14 +87,17 @@ export function FamilyEditor({ family, onSaved, onClose }: {
         </div>}
         {tutores.map((tutor, index) => <fieldset key={tutor.guardian_id || index} className="border rounded-lg p-4 space-y-3">
           <legend className="font-semibold">Tutor {index + 1}{index === principalIndex ? " · responsable principal" : ""}</legend>
+          {tutor.dashboard_vinculado && <p className="text-sm text-slate-600">Datos personales del Dashboard: se editan allá y se actualizan aquí en la siguiente sincronización.</p>}
           <Label htmlFor={`family-tutor-${index}-tipo`}>Tipo de tutor</Label>
           <select id={`family-tutor-${index}-tipo`} value={tutor.tipo_guardian} className="block border rounded p-2 w-full"
+            disabled={Boolean(tutor.dashboard_vinculado)}
             onChange={e => setTutores(list => list.map((t, i) => i === index ? { ...t, tipo_guardian: e.target.value } : t))}>
             <option value="padre">Padre</option><option value="madre">Madre</option><option value="otro">Otro</option>
           </select>
           <div className="grid md:grid-cols-2 gap-3">{fields.map(([key, label, required]) => <div key={key}>
             <Label htmlFor={`family-tutor-${index}-${key}`}>{label}{required || (key === "celular" && index === principalIndex) ? " *" : key === "correo_institucional_familiar" ? " (opcional)" : ""}</Label>
-            <Input id={`family-tutor-${index}-${key}`} required={Boolean(required) || (key === "celular" && index === principalIndex)}
+            <Input id={`family-tutor-${index}-${key}`} disabled={Boolean(tutor.dashboard_vinculado) && isDashboardManagedGuardianField(key)}
+              required={!(tutor.dashboard_vinculado && isDashboardManagedGuardianField(key)) && (Boolean(required) || (key === "celular" && index === principalIndex))}
               type={key === "correo_institucional_familiar" ? "email" : "text"}
               value={tutor[key] || ""} onChange={e => setTutores(list => list.map((t, i) => i === index ? { ...t, [key]: e.target.value } : t))} />
           </div>)}</div>

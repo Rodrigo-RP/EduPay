@@ -167,6 +167,16 @@ export function registerUserRoutes(app: Express): void {
       }
 
       const { nombre_completo, email, telefono, foto_url } = req.body;
+      // Un tutor enlazado al Dashboard no cambia desde EduPay los datos que el Dashboard maneja (nombre, correo, teléfono).
+      if (nombre_completo !== undefined || email !== undefined || telefono !== undefined) {
+        const managed = await pool.query(
+          `SELECT 1 FROM external_identities WHERE tenant_id = $1 AND provider = 'firebase' AND guardian_id = $2 LIMIT 1`,
+          [tenantId, guardianId],
+        );
+        if (managed.rows.length) {
+          return res.status(409).json({ message: "Tus datos personales se editan desde el Dashboard. Cámbialos allá y se actualizarán aquí." });
+        }
+      }
       const updates: any = {};
       if (nombre_completo !== undefined) {
         if (typeof nombre_completo !== "string" || !nombre_completo.trim() || nombre_completo.length > 255) {

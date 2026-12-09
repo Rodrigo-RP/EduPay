@@ -629,7 +629,13 @@ export function registerChargesRoutes(app: Express): void {
       if (error instanceof CashClosedError) {
         return res.status(error.status).json({ message: error.message, code: error.code });
       }
-      if (error instanceof CashPaymentError) return res.status(error.status).json({ message: error.message });
+      if (error instanceof CashPaymentError) {
+        // Contrato de pagar-manual: un cargo de otro campus o tenant es 403 (no 404).
+        if (error.code === "NO_ENCONTRADO") {
+          return res.status(403).json({ message: "Acceso denegado: cargo no encontrado o no pertenece a este campus" });
+        }
+        return res.status(error.status).json({ message: error.message });
+      }
       res.status(500).json({ message: "Error interno del servidor" });
     }
   });

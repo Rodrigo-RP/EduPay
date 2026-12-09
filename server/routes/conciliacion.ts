@@ -811,7 +811,9 @@ export function registerConciliacionRoutes(app: Express): void {
         return res.status(error.status).json({ message: error.message, code: error.code, payment_id: null });
       }
       if (error instanceof CashPaymentError) {
-        return res.status(error.status).json({ message: error.message, payment_id: null });
+        // Contrato de Caja: un cargo sin saldo es 422 (no 409).
+        const status = error.code === "SALDO_CERO" ? 422 : error.status;
+        return res.status(status).json({ message: error.message, payment_id: null });
       }
       res.status(500).json({ message: "Error interno del servidor" });
     }

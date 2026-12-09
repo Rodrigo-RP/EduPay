@@ -16,8 +16,11 @@ export type MetodoPagoManual = (typeof METODOS_PAGO_MANUAL)[number];
 export type ModoCobro = "exacto" | "con_cambio" | "saldo_completo";
 
 /** Error de negocio de la captura de pagos, con el código HTTP que la ruta debe responder. */
+/** `code` deja que cada ruta conserve su contrato HTTP anterior (p. ej. saldo cero: 422 en Caja, 409 en pagar-manual). */
+export type CashPaymentErrorCode = "NO_ENCONTRADO" | "SALDO_CERO";
+
 export class CashPaymentError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly code?: CashPaymentErrorCode) {
     super(message);
   }
 }
@@ -67,7 +70,7 @@ export async function registrarCobroEfectivo(client: Queryable, input: CobroEfec
     [chargeId, tenantId, campusId, studentId ?? null],
   );
   const charge = locked.rows[0];
-  if (!charge) throw new CashPaymentError(404, "Cargo no encontrado o no pertenece al alumno o campus indicado");
+  if (!charge) throw new CashPaymentError(404, "Cargo no encontrado o no pertenece al alumno o campus indicado", "NO_ENCONTRADO");
   if (charge.estado === "pagado") throw new CashPaymentError(409, "El cargo ya está pagado");
   if (charge.estado === "cancelado") throw new CashPaymentError(422, "No se puede pagar un cargo cancelado");
   if (charge.estado === "reestructurado") {
@@ -80,7 +83,7 @@ export async function registrarCobroEfectivo(client: Queryable, input: CobroEfec
   );
   // Mismo saldo que la tarjeta: monto menos beca, más recargo, menos lo ya aplicado.
   const saldo = chargeBalance({ ...charge, ya_pagado: applied.rows[0].pagado }).pendiente_centavos;
-  if (saldo <= 0) throw new CashPaymentError(409, "El cargo ya tiene saldo cero");
+  if (saldo <= 0) throw new CashPaymentError(409, "El cargo ya tiene saldo cero", "SALDO_CERO");
 
   let cobrado: number;
   if (modo === "saldo_completo") {

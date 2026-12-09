@@ -358,12 +358,11 @@ describe("CSJ — RPT-05 Reporte Consejo Directivo", () => {
       expect(entry.mes,                      `mes debe tener formato YYYY-MM`).toMatch(/^\d{4}-\d{2}$/);
       expect(typeof entry.ingresos_centavos, `ingresos_centavos debe ser number`).toBe("number");
       expect(typeof entry.tasa_cobro,        `tasa_cobro debe ser number`).toBe("number");
-      expect(typeof entry.mora,              `mora debe ser number`).toBe("number");
+      // Fase 5: sin foto histórica de la cartera vencida no hay mora mensual; la tendencia ya no la inventa (la mora del periodo está en kpis.mora).
+      expect(entry.mora,                     `la tendencia no debe traer mora derivada de la tasa de cobro`).toBeUndefined();
       expect(entry.ingresos_centavos).toBeGreaterThanOrEqual(0);
       expect(entry.tasa_cobro).toBeGreaterThanOrEqual(0);
       expect(entry.tasa_cobro).toBeLessThanOrEqual(100);
-      expect(entry.mora).toBeGreaterThanOrEqual(0);
-      expect(entry.mora).toBeLessThanOrEqual(100);
     }
 
     // Orden cronológico estricto

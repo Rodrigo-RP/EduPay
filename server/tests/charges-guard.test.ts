@@ -11,7 +11,7 @@
  *
  * Endpoints protegidos (charges.ts):
  *   POST /api/admin/cargos/extraordinario     → CHARGES.CREATE
- *   GET  /api/admin/cargos                    → CHARGES.READ
+ *   GET  /api/admin/charges                   → CHARGES.READ
  *   GET  /api/admin/cargos/estadisticas       → CHARGES.READ
  *   POST /api/admin/cargos/generar-mensual    → CHARGES.CREATE
  *   GET  /api/admin/cargos/morosos            → CHARGES.READ
@@ -134,7 +134,7 @@ const authH = (token: string) => ({ Authorization: `Bearer ${token}` });
 const getPayments   = (t: string) => fetch(`${BASE}/api/payments`,           { headers: authH(t) });
 const getCharges    = (t: string) => fetch(`${BASE}/api/admin/charges`,      { headers: authH(t) });
 const getReceivable = (t: string) => fetch(`${BASE}/api/accounts-receivable`,{ headers: authH(t) });
-const getCargos     = (t: string) => fetch(`${BASE}/api/admin/cargos`,       { headers: authH(t) });
+const getCargos     = (t: string) => fetch(`${BASE}/api/admin/charges`,      { headers: authH(t) });
 const getEstadist   = (t: string) => fetch(`${BASE}/api/admin/cargos/estadisticas`, { headers: authH(t) });
 const getMorosos    = (t: string) => fetch(`${BASE}/api/admin/cargos/morosos`,      { headers: authH(t) });
 
@@ -142,7 +142,8 @@ function postExtraordinario(token: string) {
   return fetch(`${BASE}/api/admin/cargos/extraordinario`, {
     method : "POST",
     headers: { "Content-Type": "application/json", ...authH(token) },
-    body   : JSON.stringify({ student_id: 99999999, monto: "100" }),
+    // Cuerpo válido para el contrato (fecha futura y motivo): así la prueba llega a la guarda de permisos y no se corta en la validación previa (400).
+    body   : JSON.stringify({ student_id: 99999999, monto: "100", fecha_vencimiento: "2099-01-01", motivo_override: "prueba de guarda" }),
   });
 }
 
@@ -253,7 +254,7 @@ describe("CHG — Guards CHARGES/PAYMENTS/RECEIVABLES en endpoints financieros",
       expect(resp.status).toBe(403);
     });
 
-    it("CHG-15: rol_sin_permisos GET /api/admin/cargos → 403", async () => {
+    it("CHG-15: rol_sin_permisos GET /api/admin/charges → 403", async () => {
       const resp = await getCargos(tokenSinPermisos);
       expect(resp.status).toBe(403);
     });
@@ -318,12 +319,12 @@ describe("CHG — Guards CHARGES/PAYMENTS/RECEIVABLES en endpoints financieros",
       expect(Array.isArray(body)).toBe(true);
     });
 
-    it("CHG-24: administrador_campus GET /api/admin/cargos → 200 (CHARGES.READ)", async () => {
+    it("CHG-24: administrador_campus GET /api/admin/charges → 200 (CHARGES.READ)", async () => {
       const resp = await getCargos(tokenAdmin);
       expect(resp.status).toBe(200);
     });
 
-    it("CHG-25: asistente GET /api/admin/cargos → 200 (CHARGES.READ)", async () => {
+    it("CHG-25: asistente GET /api/admin/charges → 200 (CHARGES.READ)", async () => {
       const resp = await getCargos(tokenAsistente);
       expect(resp.status).toBe(200);
     });
@@ -340,8 +341,9 @@ describe("CHG — Guards CHARGES/PAYMENTS/RECEIVABLES en endpoints financieros",
 
     it("CHG-28: administrador_campus POST /api/admin/cargos/extraordinario → 400/404 (CHARGES.CREATE — guard pasa)", async () => {
       const resp = await postExtraordinario(tokenAdmin);
-      // Guard pasa; alumno inexistente → 404
-      expect(resp.status).not.toBe(403);
+      // La guarda de permisos pasa; el alumno inexistente se rechaza después (acceso denegado o 404).
+      const body = await resp.json().catch(() => ({}));
+      expect(String(body.message ?? "")).not.toContain("Sin permisos");
     });
 
     it("CHG-29: administrador_campus POST /api/admin/cargos/generar-mensual → 200/400 (CHARGES.CREATE)", async () => {

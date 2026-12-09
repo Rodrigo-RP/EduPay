@@ -87,13 +87,15 @@ export const KNOWLEDGE_BASE: KnowledgeModule[] = [
   {
     route: "/cargos",
     label: "Cargos",
-    description: "Emisión, consulta y edición de cargos por concepto educativo.",
+    description: "Emisión (mensual, por concepto, por catálogo y extraordinarios), consulta, recargos por mora y edición de cargos.",
     keywords: [
       "cargo", "cargos", "emitir cargo", "generar cargo", "cobro", "cobros",
       "concepto", "conceptos", "cuota", "cuotas", "colegiatura", "inscripcion",
       "uniforme", "material", "actividades", "evento", "cargo pendiente",
       "cargo vencido", "adeudo", "deuda", "hacer un cargo", "nuevo cargo",
-      "asignar cargo", "cuanto le debo", "emision"
+      "asignar cargo", "cuanto le debo", "emision",
+      "emision de cargos", "emitir cargos", "cargos masivos", "cargos del ciclo",
+      "emision masiva", "lanzar cargos", "aplicar cargos", "recargos", "cargos por nivel"
     ],
     roles: ["super_admin","administrador_general","administrador_campus","contador_general","auxiliar_contable","asistente"],
   },
@@ -312,17 +314,6 @@ export const KNOWLEDGE_BASE: KnowledgeModule[] = [
 
   // ── Rutas agregadas por §9.1 (antes sin cobertura del asistente) ──────────
 
-  {
-    route: "/emision-cargos",
-    label: "Emisión de Cargos",
-    description: "Generación masiva de cargos por ciclo, nivel o grupo.",
-    keywords: [
-      "emision de cargos", "emitir cargos", "cargos masivos", "generar cargos",
-      "cargos del ciclo", "emision masiva", "lanzar cargos", "aplicar cargos",
-      "cargos por nivel", "cargos por grupo"
-    ],
-    roles: ["super_admin","administrador_general","administrador_campus","contador_general"],
-  },
   {
     route: "/centro-comandos",
     label: "Centro de Comandos",

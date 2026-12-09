@@ -19,7 +19,6 @@ import GuardianLogin from "@/pages/guardian-login";
 import SsoCallback from "@/pages/sso-callback";
 import NotFound from "@/pages/not-found";
 import ConfiguracionInicial from "@/pages/configuracion-inicial";
-import EmisionCargos from "@/pages/emision-cargos";
 import PortalPadres3Clics from "@/pages/portal-padres-3clics";
 import CajaConciliacion from "@/pages/caja-conciliacion";
 import FiscalContable from "@/pages/fiscal-contable";
@@ -114,7 +113,6 @@ function AuthenticatedRoutes() {
               <Route path="/reportes-financieros" component={ReportesFinancieros} />
               <Route path="/aprobaciones" component={Aprobaciones} />
               <Route path="/configuracion" component={Configuracion} />
-              <Route path="/emision-cargos" component={EmisionCargos} />
               <Route path="/caja-conciliacion" component={CajaConciliacion} />
               <Route path="/fiscal-contable" component={FiscalContable} />
               <Route path="/perfil" component={Profile} />
@@ -124,6 +122,7 @@ function AuthenticatedRoutes() {
               <Route path="/comandos-contador" component={CentroComandos} />
               <Route path="/configuracion-pagos-completa" component={ConfiguracionPagosCompleta} />
               <Route path="/semaforo-riesgo">{() => <Redirect to="/reporte-riesgo" />}</Route>
+              <Route path="/emision-cargos">{() => <Redirect to="/cargos" />}</Route>
               <Route path="/planes-pago" component={PlanesPago} />
               <Route path="/calendario-financiero" component={CalendarioFinanciero} />
               <Route path="/reporte-consejo" component={ReporteConsejo} />
@@ -178,7 +177,6 @@ function AuthenticatedRoutes() {
               <Route path="/configuracion" component={Configuracion} />
               <Route path="/configuracion-inicial" component={ConfiguracionInicial} />
               <Route path="/configuracion-pagos-completa" component={ConfiguracionPagosCompleta} />
-              <Route path="/emision-cargos" component={EmisionCargos} />
               <Route path="/asignacion-precios" component={AsignacionPrecios} />
               <Route path="/importacion-datos" component={ImportacionDatos} />
               <Route path="/caja-conciliacion" component={CajaConciliacion} />
@@ -194,6 +192,7 @@ function AuthenticatedRoutes() {
               <Route path="/demo-setup" component={DemoSetup} />
               <Route path="/comandos-contador" component={CentroComandos} />
               <Route path="/semaforo-riesgo">{() => <Redirect to="/reporte-riesgo" />}</Route>
+              <Route path="/emision-cargos">{() => <Redirect to="/cargos" />}</Route>
               <Route path="/planes-pago" component={PlanesPago} />
               <Route path="/calendario-financiero" component={CalendarioFinanciero} />
               <Route path="/reporte-consejo" component={ReporteConsejo} />

@@ -177,20 +177,20 @@ test.describe("Cargos y Emisión — persistencia real", () => {
     await expect(page.getByText(conceptName, { exact: true })).toBeVisible();
   });
 
-  test("EM-02: Emisión crea un extraordinario para un alumno real y lo muestra tras recargar", async ({ page }) => {
-    await navigateTo(page, "/emision-cargos", /emisión de cargos/i);
+  test("EM-02: Cargos crea un extraordinario para un alumno real y lo muestra tras recargar", async ({ page }) => {
+    await navigateTo(page, "/cargos", /gestión de cargos/i);
     await page.getByRole("tab", { name: /cargos extraordinarios/i }).click();
     const extraordinaryPanel = page.getByRole("tabpanel", { name: /cargos extraordinarios/i });
-    await extraordinaryPanel.getByLabel("Concepto").fill(extraordinaryName);
-    await extraordinaryPanel.getByLabel(/monto \(mxn\)/i).fill((extraordinaryAmount / 100).toFixed(2));
-    await extraordinaryPanel.getByRole("combobox").click();
+    await extraordinaryPanel.getByLabel(/descripción del cargo/i).fill(extraordinaryName);
+    await extraordinaryPanel.getByLabel(/monto \(pesos mxn\)/i).fill((extraordinaryAmount / 100).toFixed(2));
+    await extraordinaryPanel.getByRole("combobox").first().click();
     await page.getByRole("option", { name: new RegExp(studentName) }).click();
-    await page.locator("#fecha_vencimiento").fill(futureDate);
+    await extraordinaryPanel.getByLabel(/fecha de vencimiento/i).fill(futureDate);
 
     const createdRequest = page.waitForResponse((response) =>
       response.url().includes("/api/charges/generate") && response.request().method() === "POST",
     );
-    await page.getByRole("button", { name: /^crear cargo extraordinario$/i }).click();
+    await extraordinaryPanel.getByRole("button", { name: /^crear cargo extraordinario$/i }).click();
     const createdResponse = await createdRequest;
     expect(createdResponse.status()).toBe(201);
 
@@ -206,8 +206,8 @@ test.describe("Cargos y Emisión — persistencia real", () => {
     expect(persisted.rows[0].estado).toBe("pendiente");
 
     await page.reload();
-    await page.getByRole("tab", { name: /cargos extraordinarios/i }).click();
+    await page.getByPlaceholder(/buscar alumno o concepto/i).fill(studentName);
     await expect(page.getByText(extraordinaryName, { exact: true })).toBeVisible();
-    await expect(page.getByText(new RegExp(studentName))).toBeVisible();
+    await expect(page.getByText(studentName, { exact: true })).toBeVisible();
   });
 });

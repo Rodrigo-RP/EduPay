@@ -29,4 +29,15 @@ describe("Fase 6 - Generación de cargos", () => {
   it("F6-04: el archivo de acceso de demostración con credencial fija ya no existe", () => {
     expect(() => read("test_login.html")).toThrow();
   });
+
+  it("F6-05: Emisión de cargos quedó fusionada en Cargos y /emision-cargos redirige", () => {
+    expect(() => read("client/src/pages/emision-cargos.tsx")).toThrow();
+    const app = read("client/src/App.tsx");
+    expect(app).not.toContain("EmisionCargos");
+    expect(app.split('<Route path="/emision-cargos">{() => <Redirect to="/cargos" />}</Route>').length - 1).toBe(2);
+    const cargos = read("client/src/pages/cargos.tsx");
+    for (const v of ["lista", "generacion", "extraordinarios", "recargos"]) expect(cargos).toContain('<TabsTrigger value="' + v + '">');
+    for (const panel of ["GeneracionMensual", "GeneracionDesdeCatalogo", "RecargosYMora"]) expect(cargos).toContain("<" + panel + " />");
+    expect(read("server/assistant-knowledge.ts")).not.toContain('route: "/emision-cargos"');
+  });
 });

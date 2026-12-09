@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { GeneracionMensual, GeneracionDesdeCatalogo, RecargosYMora } from "@/components/cargos-paneles";
 import {
   FileText, Plus, AlertTriangle, CheckCircle, Clock, DollarSign,
   Users, CreditCard, Download, FileSpreadsheet, Eye, Zap, Search
@@ -72,6 +73,7 @@ export default function Cargos() {
     nivel_academico: "todos",
     fecha_emision: schoolDate(),
     fecha_vencimiento: "",
+    student_id: "",
   });
 
   // ── Queries ─────────────────────────────────────────────────────────────────
@@ -84,6 +86,8 @@ export default function Cargos() {
       return res.ok ? res.json() : [];
     },
   });
+
+  const { data: alumnos = [] } = useQuery<any[]>({ queryKey: ["/api/admin/students"] });
 
   // Totales de cartera calculados en el servidor (misma definición que dashboard y reportes), no sumando la lista en pantalla.
   const { data: resumen } = useQuery<{ pendiente_centavos: number; vencido_centavos: number; cargos_abiertos: number; cargos_vencidos: number }>({
@@ -221,6 +225,7 @@ export default function Cargos() {
       descripcion: extForm.descripcion,
       monto_manual: Math.round(parseFloat(extForm.monto_pesos) * 100),
       nivel_academico: extForm.nivel_academico,
+      ...(extForm.student_id ? { student_id: Number(extForm.student_id) } : {}),
       fecha_emision: extForm.fecha_emision,
       fecha_vencimiento: extForm.fecha_vencimiento,
       aplicar_becas: false,
@@ -230,7 +235,7 @@ export default function Cargos() {
       dry_run: false,
     });
     setExtModalOpen(false);
-    setExtForm({ descripcion: "", monto_pesos: "", nivel_academico: "todos", fecha_emision: schoolDate(), fecha_vencimiento: "" });
+    setExtForm({ descripcion: "", monto_pesos: "", nivel_academico: "todos", fecha_emision: schoolDate(), fecha_vencimiento: "", student_id: "" });
   };
 
   // ── Data normalización ────────────────────────────────────────────────────────
@@ -338,10 +343,11 @@ export default function Cargos() {
 
       {/* ── Tabs ── */}
       <Tabs defaultValue="lista" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="lista">Lista de cargos</TabsTrigger>
-          <TabsTrigger value="generacion">Generación automática</TabsTrigger>
+          <TabsTrigger value="generacion">Generar</TabsTrigger>
           <TabsTrigger value="extraordinarios">Cargos extraordinarios</TabsTrigger>
+          <TabsTrigger value="recargos">Recargos y mora</TabsTrigger>
         </TabsList>
 
         {/* ── Tab: Lista ── */}
@@ -405,10 +411,12 @@ export default function Cargos() {
         </TabsContent>
 
         {/* ── Tab: Generación automática ── */}
-        <TabsContent value="generacion">
+        <TabsContent value="generacion" className="space-y-6">
+          <GeneracionMensual />
+          <GeneracionDesdeCatalogo />
           <Card>
             <CardHeader>
-              <CardTitle>Generación automática de cargos</CardTitle>
+              <CardTitle>Generar por concepto</CardTitle>
               <p className="text-sm text-slate-500">Selecciona concepto, nivel y fechas. Se mostrará una previsualización antes de confirmar.</p>
             </CardHeader>
             <CardContent>
@@ -490,6 +498,18 @@ export default function Cargos() {
                     <Label>Monto (pesos MXN) *</Label>
                     <Input type="number" min="1" placeholder="500.00" value={extForm.monto_pesos} onChange={(e) => setExtForm({ ...extForm, monto_pesos: e.target.value })} />
                   </div>
+                  <div className="space-y-2 col-span-2">
+                    <Label>Alumno puntual (opcional)</Label>
+                    <Select value={extForm.student_id || "todos"} onValueChange={(v) => setExtForm({ ...extForm, student_id: v === "todos" ? "" : v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="todos">Todos los alumnos del nivel elegido</SelectItem>
+                        {(alumnos as any[]).filter((s: any) => s.status === "activo").map((s: any) => (
+                          <SelectItem key={s.id} value={String(s.id)}>{s.nombre_completo}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                   <div className="space-y-2">
                     <Label>Aplicar a</Label>
                     <Select value={extForm.nivel_academico} onValueChange={(v) => setExtForm({ ...extForm, nivel_academico: v })}>
@@ -518,6 +538,11 @@ export default function Cargos() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* ── Tab: Recargos y mora ── */}
+        <TabsContent value="recargos">
+          <RecargosYMora />
         </TabsContent>
       </Tabs>
 

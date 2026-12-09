@@ -135,15 +135,10 @@ test.describe("Caja — efectivo y cierre con persistencia", () => {
   test("CE-01: efectivo por UI persiste pago, aplicación, cargo y lista tras recarga", async ({ page }) => {
     await page.getByRole("tab", { name: /registro de pagos manual/i }).click();
 
-    const studentSelect = page
-      .getByText("Estudiante", { exact: true })
-      .locator("xpath=following-sibling::button");
-    const chargeSelect = page
-      .getByText("Concepto a pagar", { exact: true })
-      .locator("xpath=following-sibling::button");
-    await studentSelect.click();
+    // El alumno se elige en un buscador (combobox); el cargo sigue siendo un select.
+    await page.getByLabel("Estudiante").click();
     await page.getByRole("option", { name: new RegExp(studentName) }).click();
-    await chargeSelect.click();
+    await page.getByLabel(/concepto a pagar/i).click();
     await page.getByRole("option", { name: new RegExp(conceptName) }).click();
     await page.getByLabel(/monto recibido/i).fill((amountCentavos / 100).toFixed(2));
     await page.getByLabel(/recibido por/i).fill("Operador E2E");

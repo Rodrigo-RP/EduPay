@@ -73,6 +73,20 @@ export default function CajaConciliacion() {
   const [showReceiptOptions, setShowReceiptOptions] = useState(false);
   const [currentReceiptHTML, setCurrentReceiptHTML] = useState('');
   const [activeTab, setActiveTab] = useState("efectivo");
+  // El formulario de cobro en efectivo y su llave de idempotencia viven aquí, no en PagoEfectivo: ese componente se
+  // define dentro de este y React lo vuelve a montar cada vez que esta página se renderiza (por ejemplo, al mostrar un
+  // aviso tras un fallo de red). Si el estado estuviera dentro, el reintento perdería el monto y cobraría con otra llave.
+  const [pagoForm, setPagoForm] = useState({
+    estudiante_id: "",
+    concepto_id: "",
+    monto: "",
+    recibido_por: "",
+    observaciones: ""
+  });
+  const pagoKey = useRef<{ firma: string; llave: string } | null>(null);
+  // Alumno y cargo tal como se veían al cobrar: si el cobro se confirmó pero la respuesta se perdió, la lista de
+  // pendientes ya no los trae y el recibo del reintento saldría sin nombre ni concepto.
+  const pagoSnapshot = useRef<{ firma: string; student: any; charge: any } | null>(null);
   const fechaPagos = schoolDate();
   const { data: pagosEfectivoResumen = [] } = useQuery<any[]>({
     queryKey: [`/api/caja/pagos-efectivo?fecha=${fechaPagos}`],
@@ -185,17 +199,7 @@ export default function CajaConciliacion() {
 
   // Registro de pagos manual
   const PagoEfectivo = () => {
-    const [pagoForm, setPagoForm] = useState({
-      estudiante_id: "",
-      concepto_id: "",
-      monto: "",
-      recibido_por: "",
-      observaciones: ""
-    });
     const fechaPagos = schoolDate();
-    // Llave de idempotencia del cobro en curso: un doble clic o un reintento tras un fallo de red repite la misma
-    // operación en el servidor y no cobra dos veces. Se renueva al cambiar los datos o al registrarse el cobro.
-    const pagoKey = useRef<{ firma: string; llave: string } | null>(null);
     const { data: manualOptions, isLoading: opcionesLoading, isError: opcionesError } = useQuery<ManualPaymentOptions>({
       queryKey: ["/api/payments/manual-options"],
       staleTime: 0,
@@ -617,6 +621,10 @@ export default function CajaConciliacion() {
         pagoKey.current = { firma, llave: `caja-${aleatorio}` };
       }
 
+      const alumnoActual = students.find((item) => item.id === Number(pagoForm.estudiante_id));
+      const cargoActual = charges.find((item) => item.id === Number(pagoForm.concepto_id));
+      if (alumnoActual && cargoActual) pagoSnapshot.current = { firma, student: alumnoActual, charge: cargoActual };
+
       registrarPagoEfectivo.mutate({
         ...pagoForm,
         idempotency_key: pagoKey.current.llave,
@@ -641,8 +649,10 @@ export default function CajaConciliacion() {
           });
           return;
         }
-        const student = students.find((item) => item.id === Number(submitted.estudiante_id));
-        const charge = charges.find((item) => item.id === Number(submitted.charge_id));
+        const firmaEnviada = [submitted.estudiante_id, submitted.concepto_id, submitted.monto].join("|");
+        const instantanea = pagoSnapshot.current?.firma === firmaEnviada ? pagoSnapshot.current : null;
+        const student = instantanea?.student ?? students.find((item) => item.id === Number(submitted.estudiante_id));
+        const charge = instantanea?.charge ?? charges.find((item) => item.id === Number(submitted.charge_id));
         generateFiscalReceiptHTML({
           estudiante: student?.nombre_completo,
           grado: student?.grado,
@@ -659,6 +669,7 @@ export default function CajaConciliacion() {
           description: "El pago fue confirmado y el comprobante está listo.",
         });
         pagoKey.current = null; // el cobro quedó registrado: el siguiente cobro es una operación nueva
+        pagoSnapshot.current = null;
         setPagoForm({
           estudiante_id: "",
           concepto_id: "",

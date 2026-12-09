@@ -208,6 +208,7 @@ test.describe("Cargos y Emisión — persistencia real", () => {
     await page.reload();
     await page.getByPlaceholder(/buscar alumno o concepto/i).fill(studentName);
     await expect(page.getByText(extraordinaryName, { exact: true })).toBeVisible();
-    await expect(page.getByText(studentName, { exact: true })).toBeVisible();
+    // El alumno ya tiene otro cargo del EM-01, así que su nombre sale en más de una tarjeta.
+    await expect(page.getByText(studentName, { exact: true }).first()).toBeVisible();
   });
 });

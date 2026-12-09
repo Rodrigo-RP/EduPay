@@ -78,29 +78,7 @@ export function registerChargesRoutes(app: Express): void {
   });
 
   // Get statistics for charge emission
-  // /api/admin/cargos — base GET (alias de listado de cargos para cache invalidation)
-  app.get("/api/admin/cargos", authenticateToken, async (req: any, res: any) => {
-    try {
-      if (!hasPermissionForUser(req.user, MODULES.CHARGES, ACTIONS.READ)) {
-        return res.status(403).json({ message: "Sin permisos para ver cargos" });
-      }
-      const campusId = req.user?.campus_id;
-      const rows = await pool.query(`
-        SELECT c.*,
-               COALESCE(NULLIF(s.nombre_completo, ''), TRIM(CONCAT_WS(' ', s.nombres, s.apellido_paterno))) AS estudiante,
-               con.nombre AS concepto_nombre,
-               con.tipo AS concepto_tipo
-          FROM charges c
-          JOIN students s ON s.id = c.student_id
-          LEFT JOIN concepts con ON con.id = c.concept_id
-         WHERE s.campus_id = $1
-         ORDER BY c.created_at DESC
-         LIMIT 200
-      `, [campusId]);
-      res.json(rows.rows);
-    } catch (error: any) { res.status(500).json({ message: "Error interno del servidor" }); }
-  });
-
+  // El listado de cargos es GET /api/admin/charges (único punto de lectura, en misc.ts).
   app.get("/api/admin/cargos/estadisticas", authenticateToken, async (req: any, res: any) => {
     try {
       if (!hasPermissionForUser(req.user, MODULES.CHARGES, ACTIONS.READ)) {

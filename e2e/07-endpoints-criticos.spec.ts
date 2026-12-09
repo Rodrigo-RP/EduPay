@@ -47,7 +47,7 @@ const ENDPOINTS: EndpointCheck[] = [
   },
   // Rutas protegidas (sin token → 401, no 500)
   { method: "GET", path: "/api/students", label: "GET /api/students sin auth" },
-  { method: "GET", path: "/api/charges", label: "GET /api/charges sin auth" },
+  { method: "GET", path: "/api/admin/charges", label: "GET /api/admin/charges sin auth" },
   { method: "GET", path: "/api/payments", label: "GET /api/payments sin auth" },
   { method: "GET", path: "/api/families", label: "GET /api/families sin auth" },
   { method: "GET", path: "/api/becas", label: "GET /api/becas sin auth" },

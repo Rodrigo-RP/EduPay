@@ -101,4 +101,24 @@ describe("Fase 6 - Generación de cargos", () => {
     // El de Cargos ya no es un Select sin buscador con la opción "todos".
     expect(read("client/src/pages/cargos.tsx")).not.toContain('value={extForm.student_id || "todos"}');
   });
+
+  it("F6-10: la lectura de cargos es un solo endpoint, filtrado por escuela y campus, con límite y total real", () => {
+    const sources = ["server/routes/admin.ts", "server/routes/charges.ts", "server/routes/misc.ts"].map((f) => read(f));
+    const todo = sources.join("\n");
+    expect(todo.split('app.get("/api/admin/charges"').length - 1).toBe(1);
+    expect(todo).not.toContain('app.get("/api/charges"');
+    expect(todo).not.toContain('app.get("/api/admin/cargos",');
+    const misc = sources[2];
+    const bloque = misc.slice(misc.indexOf('app.get("/api/admin/charges"'));
+    const ruta = bloque.slice(0, bloque.indexOf("// ── FAMILIAS"));
+    expect(ruta).toContain("MODULES.CHARGES, ACTIONS.READ");
+    expect(ruta).toContain("s.campus_id = $1 AND s.tenant_id = $2");
+    expect(ruta).toContain("LIMIT $3");
+    expect(ruta).toContain("X-Total-Count");
+    expect(ruta).toContain("concepto_nombre");
+    expect(ruta).toContain("concepto_tipo");
+    const pantalla = read("client/src/pages/cargos.tsx");
+    expect(pantalla).toContain("X-Total-Count");
+    expect(pantalla).toContain("totalCargos > cargos.length");
+  });
 });

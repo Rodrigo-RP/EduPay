@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 // Consultas del barrido. Un fallo no equivale a una lista vacía o un saldo cero.
 export const degradedReadPrefixes = [
   "/api/admin/dashboard", "/api/scholarships",
-  "/api/admin/cargos", "/api/dashboard/comandos",
+  "/api/admin/cargos/resumen", "/api/dashboard/comandos",
   "/api/admin/magic-link/history",
   "/api/caja/movimientos-banco", "/api/caja/estadisticas-conciliacion",
   "/api/fiscal", "/api/fiscal/estadisticas-cfdi", "/api/planes-pago", "/api/receivables", "/api/crm/prospects",

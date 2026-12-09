@@ -502,25 +502,6 @@ export function registerAdminRoutes(app: Express): void {
     }
   });
 
-  // Get charges (real data from database)
-  app.get("/api/charges", authenticateToken, async (req, res) => {
-    try {
-      if (!hasPermissionForUser((req as any).user, MODULES.CHARGES, ACTIONS.READ)) {
-        return res.status(403).json({ message: "Sin permisos para ver cargos" });
-      }
-      const campusId = (req as any).user?.campus_id;
-      
-      if (!campusId) {
-        return res.status(400).json({ message: "Campus ID requerido" });
-      }
-      
-      const charges = await storage.getChargesByCampus(campusId);
-      res.json(charges);
-    } catch (error: any) {
-      res.status(500).json({ message: "Error fetching charges" });
-    }
-  });
-
   // Get accounts receivable with detailed student and guardian information
   app.get("/api/accounts-receivable", authenticateToken, async (req, res) => {
     try {

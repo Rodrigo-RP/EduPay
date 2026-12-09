@@ -1,12 +1,12 @@
 import { SCHOOL_TODAY_SQL } from "../../shared/school-date";
 /**
- * CBC-01  GET /api/charges devuelve concept.nombre (no null)
- *         — verifica que getChargesByCampus hace JOIN con concepts.
+ * CBC-01  GET /api/admin/charges devuelve concepto_nombre (no null)
+ *         — verifica que el listado único de cargos hace JOIN con concepts.
  *
- * Antes del fix, la query no hacía JOIN con concepts y devolvía concept: null
+ * Antes del fix, la query no hacía JOIN con concepts y devolvía concepto vacío
  * para todos los cargos. El test crea un charge real con un concepto real,
  * llama al endpoint con un token de administrador_campus y confirma que
- * el campo concept.nombre no es null.
+ * el campo concepto_nombre no es null.
  *
  * CBC-02  El charge retornado pertenece al campus del token (aislamiento básico).
  */
@@ -73,9 +73,9 @@ afterAll(async () => {
   await pool.query("DELETE FROM concepts WHERE id = $1",  [conceptId]);
 });
 
-describe("GET /api/charges — JOIN con concepts", () => {
+describe("GET /api/admin/charges — JOIN con concepts", () => {
   it("CBC-01: el charge retornado incluye concept.nombre (no null)", async () => {
-    const res = await fetch(`${BASE}/api/charges`, {
+    const res = await fetch(`${BASE}/api/admin/charges`, {
       headers: { Authorization: `Bearer ${tokenAdmin}` },
     });
     expect(res.status).toBe(200);
@@ -84,14 +84,14 @@ describe("GET /api/charges — JOIN con concepts", () => {
     const charge = body.find((c: any) => c.id === chargeId);
 
     expect(charge).toBeDefined();
-    // Antes del fix: charge.concept era null o undefined
-    expect(charge.concept).not.toBeNull();
-    expect(charge.concept).not.toBeUndefined();
-    expect(charge.concept.nombre).toBe("Colegiatura CBC Test");
+    // Antes del fix: el concepto del cargo llegaba vacío
+    expect(charge.concepto_nombre).not.toBeNull();
+    expect(charge.concepto_nombre).not.toBeUndefined();
+    expect(charge.concepto_nombre).toBe("Colegiatura CBC Test");
   });
 
   it("CBC-02: el charge retornado pertenece al campus del token", async () => {
-    const res = await fetch(`${BASE}/api/charges`, {
+    const res = await fetch(`${BASE}/api/admin/charges`, {
       headers: { Authorization: `Bearer ${tokenAdmin}` },
     });
     expect(res.status).toBe(200);

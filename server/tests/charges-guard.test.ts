@@ -132,7 +132,7 @@ afterAll(async () => {
 const authH = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 const getPayments   = (t: string) => fetch(`${BASE}/api/payments`,           { headers: authH(t) });
-const getCharges    = (t: string) => fetch(`${BASE}/api/charges`,            { headers: authH(t) });
+const getCharges    = (t: string) => fetch(`${BASE}/api/admin/charges`,      { headers: authH(t) });
 const getReceivable = (t: string) => fetch(`${BASE}/api/accounts-receivable`,{ headers: authH(t) });
 const getCargos     = (t: string) => fetch(`${BASE}/api/admin/cargos`,       { headers: authH(t) });
 const getEstadist   = (t: string) => fetch(`${BASE}/api/admin/cargos/estadisticas`, { headers: authH(t) });

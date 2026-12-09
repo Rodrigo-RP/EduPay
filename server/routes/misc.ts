@@ -1346,22 +1346,48 @@ export function registerMiscRoutes(app: Express): void {
     } catch (error: any) { res.status(500).json({ message: "Error interno del servidor" }); }
   });
 
-  // /api/admin/charges — alias para cargos administrativos
+  /**
+   * GET /api/admin/charges — único listado de cargos del campus (lo usa la pantalla Cargos).
+   * Filtra por escuela y campus de la sesión. Devuelve los más recientes primero; `?limit=` (1 a 5000, por omisión 2000)
+   * acota la lista y el encabezado X-Total-Count trae el total real para que la pantalla avise si falta algo.
+   */
   app.get("/api/admin/charges", authenticateToken, async (req, res) => {
     try {
-      if (!hasPermissionForUser((req as any).user, MODULES.CHARGES, ACTIONS.READ)) {
+      const user = (req as any).user;
+      if (!hasPermissionForUser(user, MODULES.CHARGES, ACTIONS.READ)) {
         return res.status(403).json({ message: "Sin permisos para ver cargos" });
       }
-      const campusId = (req as any).user?.campus_id;
-      const rows = await pool.query(`
-        SELECT c.*,
-               COALESCE(NULLIF(s.nombre_completo, ''), TRIM(CONCAT_WS(' ', s.nombres, s.apellido_paterno))) AS estudiante
-          FROM charges c
-          JOIN students s ON s.id = c.student_id
-         WHERE s.campus_id = $1
-         ORDER BY c.created_at DESC
-         LIMIT 500
-      `, [campusId]);
+      const campusId = Number(user?.campus_id);
+      const tenantId = Number(user?.tenant_id);
+      if (!Number.isSafeInteger(campusId) || campusId <= 0 || !Number.isSafeInteger(tenantId) || tenantId <= 0) {
+        return res.status(400).json({ message: "Campus y escuela requeridos" });
+      }
+      const rawLimit = req.query.limit;
+      let limit = 2000;
+      if (rawLimit !== undefined) {
+        if (typeof rawLimit !== "string" || !/^[1-9]\d{0,3}$/.test(rawLimit)) {
+          return res.status(400).json({ message: "limit debe ser un entero de 1 a 5000" });
+        }
+        limit = Math.min(Number(rawLimit), 5000);
+      }
+      const [rows, total] = await Promise.all([
+        pool.query(`
+          SELECT c.*,
+                 COALESCE(NULLIF(s.nombre_completo, ''), TRIM(CONCAT_WS(' ', s.nombres, s.apellido_paterno))) AS estudiante,
+                 con.nombre AS concepto_nombre,
+                 con.tipo AS concepto_tipo
+            FROM charges c
+            JOIN students s ON s.id = c.student_id
+            LEFT JOIN concepts con ON con.id = c.concept_id
+           WHERE s.campus_id = $1 AND s.tenant_id = $2
+           ORDER BY c.created_at DESC, c.id DESC
+           LIMIT $3`, [campusId, tenantId, limit]),
+        pool.query(
+          `SELECT COUNT(*)::int AS total FROM charges c JOIN students s ON s.id = c.student_id WHERE s.campus_id = $1 AND s.tenant_id = $2`,
+          [campusId, tenantId],
+        ),
+      ]);
+      res.setHeader("X-Total-Count", String(total.rows[0].total));
       res.json(rows.rows);
     } catch (error: any) { res.status(500).json({ message: "Error interno del servidor" }); }
   });

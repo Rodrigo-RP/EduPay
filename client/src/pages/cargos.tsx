@@ -100,14 +100,17 @@ export default function Cargos() {
     },
   });
 
-  const { data: cargosRaw = [], isLoading: cargosLoading } = useQuery<any[]>({
+  const { data: cargosData, isLoading: cargosLoading } = useQuery<{ rows: any[]; total: number }>({
     queryKey: ["/api/admin/charges"],
     queryFn: async () => {
       const res = await fetch("/api/admin/charges", { headers: { Authorization: `Bearer ${token()}` } });
       if (!res.ok) throw new Error("No se pudieron cargar los cargos");
-      return res.json();
+      const rows = await res.json();
+      return { rows, total: Number(res.headers.get("X-Total-Count") ?? rows.length) };
     },
   });
+  const cargosRaw = cargosData?.rows ?? [];
+  const totalCargos = cargosData?.total ?? 0;
 
   // ── Mutations ────────────────────────────────────────────────────────────────
   /** Dry-run: calcula preview sin tocar la BD */
@@ -273,7 +276,7 @@ export default function Cargos() {
   });
 
   const estadisticas = {
-    total: cargos.length,
+    total: totalCargos,
     // Pendientes y vencidos son cargos abiertos con saldo; vencido = vencimiento anterior a hoy (fecha escolar del servidor).
     pendientes: resumen ? resumen.cargos_abiertos - resumen.cargos_vencidos : 0,
     vencidos: resumen ? resumen.cargos_vencidos : 0,
@@ -341,6 +344,12 @@ export default function Cargos() {
           </Card>
         ))}
       </div>
+
+      {totalCargos > cargos.length && (
+        <p role="status" className="mb-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Se muestran los {cargos.length} cargos más recientes de {totalCargos}. Usa Reportes para ver el resto.
+        </p>
+      )}
 
       {/* ── Tabs ── */}
       <Tabs defaultValue="lista" className="space-y-6">

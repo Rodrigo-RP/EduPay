@@ -1,5 +1,14 @@
 # Inventario funcional QA - Area C: Flujos de dinero (EduPay)
 
+> Actualización del 9-dic-2026 (fase 6, ver `docs/FASE-6-CARGOS-Y-PAGOS.md`). Este inventario es la foto del 26-nov-2026 y no se reescribe; lo que cambió:
+> - **C-01:** el listado es solo `GET /api/admin/charges` (con `?limit=` y `X-Total-Count`); `GET /api/charges` y `GET /api/admin/cargos` se retiraron.
+> - **C-02, C-03, C-05, C-07, C-08, C-12, C-13, C-16:** `/emision-cargos` ya no existe; esas funciones están en `/cargos` (pestañas Generar, Cargos extraordinarios y Recargos y mora).
+> - **C-09:** `POST /api/admin/charges/bulk` se retiró.
+> - **C-18 y C-19:** `/pagos` ya no captura pagos; el cobro en efectivo es solo en `/caja-conciliacion`. `POST /api/payments/manual` se conserva como API sin pantalla.
+> - **C-21:** `pagar-manual` exige `payments.process` (SA, AG, AC, CG) en lugar de `charges.update`.
+> - **H3 y H7:** se atendieron antes con Q-36 (llave de idempotencia en `pago-efectivo`) y Q-44 (corte de caja), ver `docs/qa/plan-correcciones-2026-11.md`. **H6** no se revisó en esta fase [NO VERIFICADO].
+
+
 Fecha de corte del analisis: 2026-11-26. Fuente: lectura de codigo en C:\Users\TECHTAILOR\Documents\EduPay (sin ejecutar nada). Lo que no se leyo en codigo va marcado [NO VERIFICADO].
 
 Abreviaturas de rol (shared/permissions.ts): SA=super_admin (hasPermission devuelve true siempre), AG=administrador_general, AC=administrador_campus, CG=contador_general, AX=auxiliar_contable, AS=asistente, AD=admisiones. `hasPermissionForUser` (server/routes/shared.ts:304) ademas acepta `custom_permissions` por usuario con la clave "modulo.accion"; los endpoints que usan listas de roles fijas (marcados "lista fija") ignoran esos permisos personalizados.

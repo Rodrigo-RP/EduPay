@@ -1,4 +1,7 @@
 # Matriz de Pruebas — EduPay
+
+> Actualización del 9-dic-2026 (fase 6, ver `docs/FASE-6-CARGOS-Y-PAGOS.md`): **CA-01** ahora es `GET /api/admin/charges`; **CA-06** (`POST /api/admin/charges/bulk`) se retiró; **CA-15** ahora vive en `client/src/pages/cargos.tsx` y `client/src/components/cargos-paneles.tsx`. Las referencias de archivo y línea de este documento son las del código de su fecha.
+
 ## Inventario construido desde el código real
 
 > **Método:** Este archivo se generó recorriendo todos los archivos de `server/routes/*.ts` (grep de `app.get/post/put/delete/patch`) y todos los componentes en `client/src/pages/*.tsx` (grep de `onClick`, `onSubmit`, `apiRequest`, `useQuery`, `useMutation`, `/api/`).

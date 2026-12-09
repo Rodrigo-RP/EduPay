@@ -1,5 +1,8 @@
 # Validación de entradas financieras
 
+> Actualización del 9-dic-2026 (fase 6, ver `docs/FASE-6-CARGOS-Y-PAGOS.md`): `POST /api/admin/charges/bulk` se retiró. `pagar-manual` ahora exige `PAYMENTS.PROCESS`, valida `metodo` contra una lista cerrada y valida el id del cargo; sus tres cobros manuales (`pagar-manual`, `payments/manual` y `caja/pago-efectivo`) escriben por `registrarCobroEfectivo`. Las líneas de la tabla siguen siendo las de la base `58b56c6`.
+
+
 Base inspeccionada: `58b56c6`. Las líneas de este inventario corresponden a
 esa base, antes de añadir validadores. Las verificaciones de pertenencia,
 permisos y saldo no sustituyen a la validación sintáctica de las entradas.

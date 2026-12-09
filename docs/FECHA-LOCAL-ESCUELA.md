@@ -50,7 +50,7 @@ fechas de calendario. Los timestamps sin zona de este esquema guardan UTC.
 | client/src/pages/caja-conciliacion.tsx:795 | Hora de pago en pantalla | Sí; zona local explícita |
 | client/src/pages/cargos.tsx:72,220 | Emisión predeterminada | Sí; hoy local |
 | client/src/pages/cargos.tsx:163 | Nombre de exportación | No; sólo descarga |
-| client/src/pages/emision-cargos.tsx:416 | Fecha predeterminada de emisión | Sí; hoy local |
+| client/src/pages/emision-cargos.tsx:416 (hoy `client/src/components/cargos-paneles.tsx`, `GeneracionDesdeCatalogo`) | Fecha predeterminada de emisión | Sí; hoy local |
 | client/src/pages/planes-pago.tsx:55,64 | Inicio predeterminado del plan | Sí; hoy local |
 | client/src/pages/asignacion-precios.tsx:51-53 | Vencimiento extraordinario predeterminado a 30 días | Sí; derivar del día local |
 | client/src/pages/becas.tsx:279-287 | Vigencia predeterminada de beca | Sí; partir del calendario local |

@@ -125,7 +125,7 @@ separadamente para no confundirlas con cobros o entregas reales.
 | GET `/api/scholarships` | `server/routes/admin.ts:515` | Array vacío; registra el error en consola pero devuelve 200 sin aviso de indisponibilidad. |
 | GET `/api/students/:studentId/estado-cuenta` | `server/routes/admin.ts:590` | Saldo a favor → 0 si falla esa lectura. Otras consultas sí propagan error. |
 | GET `/api/admin/magic-link/history/:guardianId` | `server/routes/auth.ts:483` | Historial vacío ante error. |
-| GET `/api/admin/cargos` | `server/routes/charges.ts:163` | Cargos vacíos ante error. |
+| GET `/api/admin/cargos` (retirado el 9-dic-2026; ver `docs/FASE-6-CARGOS-Y-PAGOS.md`) | `server/routes/charges.ts:163` | Cargos vacíos ante error. |
 | GET `/api/dashboard/comandos/:campusId` | `server/routes/conciliacion.ts:547` | Diversos contadores/sumas → 0. |
 | GET `/api/caja/movimientos-banco` | `server/routes/conciliacion.ts:889` | Movimientos vacíos ante error. |
 | GET `/api/caja/estadisticas-conciliacion` | `server/routes/conciliacion.ts:956` | Conteos/importes → 0. |

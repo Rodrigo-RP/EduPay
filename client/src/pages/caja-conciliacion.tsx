@@ -825,6 +825,14 @@ export default function CajaConciliacion() {
     );
   };
 
+  // PagoEfectivo se define dentro de esta página, así que cada render de la página crea una función nueva y React
+  // desmontaba y montaba la pestaña (cerrando el buscador de alumno o el selector de cargo a media selección).
+  // Este envoltorio tiene identidad fija y llama siempre a la versión más reciente: no se remonta y sigue viendo
+  // los datos actuales de la página.
+  const pagoEfectivoRef = useRef(PagoEfectivo);
+  pagoEfectivoRef.current = PagoEfectivo;
+  const PagoEfectivoEstable = useMemo(() => function PagoEfectivoEstable() { return pagoEfectivoRef.current(); }, []);
+
   // Control de pagos bancarios
   const PagosBancarios = () => {
     const { data: movimientosBanco } = useQuery({
@@ -1843,7 +1851,7 @@ export default function CajaConciliacion() {
           </div>
 
           <TabsContent value="efectivo">
-            <PagoEfectivo />
+            <PagoEfectivoEstable />
           </TabsContent>
 
           <TabsContent value="bancarios">

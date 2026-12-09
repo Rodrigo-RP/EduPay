@@ -12,4 +12,21 @@ describe("Fase 6 - Generación de cargos", () => {
     expect(src.match(/ciclo_escolar:[^\n]*cicloEscolarActual\(\)/g)?.length).toBe(2);
     expect(src).toContain('import { cicloEscolarActual } from "../lib/cifras"');
   });
+
+  it("F6-02: ninguna emisión inventa un monto: sin el respaldo de 450000 y con rechazo de conceptos sin monto", () => {
+    const src = read("server/routes/charges.ts");
+    expect(src).not.toContain("450000");
+    expect(src).toContain("conceptos_sin_monto");
+    expect(src).toContain("monto_base_centavos: Number(concept.monto_centavos)");
+  });
+
+  it("F6-03: el endpoint de cargos en masa se retiró y nada del código ni de los contratos lo referencia", () => {
+    for (const f of ["server/routes/charges.ts", "server/lib/financial-request-validation.ts", "server/tests/charges-guard.test.ts", "server/tests/tenant-http.test.ts", "server/safety-tests/financial-routes.test.ts"]) {
+      expect(read(f), f).not.toContain("/api/admin/charges/bulk");
+    }
+  });
+
+  it("F6-04: el archivo de acceso de demostración con credencial fija ya no existe", () => {
+    expect(() => read("test_login.html")).toThrow();
+  });
 });

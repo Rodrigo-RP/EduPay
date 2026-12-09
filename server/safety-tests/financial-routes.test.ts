@@ -62,7 +62,6 @@ describe("Registro real de rutas: sintaxis rechazada antes de autenticar o consu
       else if (contract.path.includes("test-late-fee")) body.amount = -1;
       else if (contract.path.endsWith("cargos/generar-mensual")) body.periodo = "2026-13";
       else if (contract.path.endsWith("cargos/desde-catalogo")) body.producto_id = 0;
-      else if (contract.path.endsWith("charges/bulk")) body.concept_id = 0;
       else if (contract.path.endsWith("charges/generate")) body.monto_manual = 1.234;
       else if (/pago-efectivo|transferencia-manual|extraordinario/.test(contract.path)) body.monto = "abc";
       else if (contract.path.includes("cerrar-dia")) body.efectivo_capturado_centavos = -1;

@@ -5,7 +5,7 @@ import { schoolDate } from "../../shared/school-date";
  * Verifican que los endpoints HTTP bloquean ataques IDOR cross-tenant:
  * 1. Un admin de tenant B no puede crear cargos para estudiantes de tenant A
  * 2. Un tutor no puede pagar cargos de otros alumnos (no vinculados a él)
- * 3. Un admin no puede crear cargos en masa para campus de otro tenant
+ * 3. La generación mensual usa el campus de la sesión, nunca el del cuerpo
  *
  * Requiere el servidor corriendo en localhost:5000.
  */
@@ -175,15 +175,12 @@ describe("Aislamiento multi-tenant — capa HTTP (IDOR)", () => {
     expect(r.status).toBe(403);
   });
 
-  it("T2: admin de Tenant B bloqueado al crear cargos masivos en campus de Tenant A → 403", async () => {
+  it("T2: la generación mensual de Tenant B ignora el campus del cuerpo y no crea cargos en Tenant A", async () => {
     const tokenB = makeAdminToken(userBId, tenantBId, campusBId);
-    const r = await httpPost("/api/admin/charges/bulk", {
-      campus_id: campusAId,
-      concept_id: conceptAId,
-      ciclo_escolar: "2025-2026",
-      fecha_vencimiento: "2025-12-31",
-    }, tokenB);
-    expect(r.status).toBe(403);
+    const periodo = "2031-01";
+    await httpPost("/api/admin/cargos/generar-mensual", { campus_id: campusAId, periodo, ciclo_escolar: "2030-2031" }, tokenB);
+    const enA = await pool.query("SELECT 1 FROM charges WHERE student_id = $1 AND periodo = $2", [studentAId, periodo]);
+    expect(enA.rows.length).toBe(0);
   });
 
   it("T3: guardián sin vínculo bloqueado al pagar cargo ajeno → 403", async () => {

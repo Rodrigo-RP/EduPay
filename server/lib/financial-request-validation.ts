@@ -9,7 +9,7 @@ type Contract = { method: string; path: string; required?: string[] };
 /** Inventario ejecutable; no modifica cuerpos ni sustituye permisos o pertenencia. */
 export const financialContracts: Contract[] = [
   ...[
-    "/api/admin/concepts", "/api/admin/charges/bulk", "/api/admin/cargos/generar-mensual",
+    "/api/admin/concepts", "/api/admin/cargos/generar-mensual",
     "/api/admin/cargos/extraordinario", "/api/admin/cargos/desde-catalogo",
     "/api/admin/charges/:chargeId/pagar-manual", "/api/payments/manual",
     "/api/guardian/pagar", "/api/charges/generate", "/api/concepts",
@@ -51,7 +51,6 @@ export const financialContracts: Contract[] = [
 
 const required: Record<string, string[]> = {
   "/api/admin/cargos/extraordinario": ["student_id", "monto", "fecha_vencimiento"],
-  "/api/admin/charges/bulk": ["concept_id"],
   "/api/admin/cargos/desde-catalogo": ["producto_id"],
   "/api/payments/manual": ["student_id", "charge_id", "amount_centavos"],
   "/api/guardian/pagar": ["charge_ids"],

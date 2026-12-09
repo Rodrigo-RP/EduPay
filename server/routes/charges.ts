@@ -76,96 +76,6 @@ export function registerChargesRoutes(app: Express): void {
     }
   });
 
-  // Bulk create charges
-  app.post("/api/admin/charges/bulk", authenticateToken, async (req, res) => {
-    try {
-      if (!hasPermissionForUser((req as any).user, MODULES.CHARGES, ACTIONS.CREATE)) {
-        return res.status(403).json({ message: "Sin permisos para crear cargos en masa" });
-      }
-      const { campus_id, concept_id, ciclo_escolar } = req.body;
-      const user = (req as any).user;
-      const tenantId = user?.tenant_id;
-      const campusId = Number(user?.campus_id);
-
-      // El campus efectivo es el de la sesión: no basta que pertenezca al mismo tenant.
-      if (!Number.isSafeInteger(Number(campus_id)) || Number(campus_id) !== campusId) {
-        return res.status(403).json({ message: "El campus solicitado no coincide con tu sesión" });
-      }
-      if (!await checkCampusTenant(campusId, tenantId, res)) return;
-
-      const students = await storage.getStudentsByCampus(campusId);
-      const concepts = await storage.getConceptsByCampus(campusId);
-      const concept = concepts.find(c => c.id === concept_id);
-      
-      if (!concept) {
-        return res.status(404).json({ message: "Concept not found" });
-      }
-      const fechaEmision = req.body.fecha_emision || schoolDate();
-      const resolvedDueDate = await resolveConfiguredDueDate(pool, {
-        tenantId,
-        campusId,
-        conceptId: concept.id,
-        issueDate: fechaEmision,
-        billingPeriod: billingPeriodForConcept(concept.periodicidad, req.body, fechaEmision),
-      });
-
-      const charges = [];
-      for (const student of students) {
-        if (student.status === 'activo') {
-          const scholarship = await resolveEffectiveScholarship(pool, {
-            studentId: Number(student.id),
-            campusId,
-            tenantId: Number(user.tenant_id ?? student.tenant_id),
-            conceptType: concept.tipo,
-          });
-          const charge = await storage.createCharge({
-            student_id: student.id,
-            concept_id: concept.id,
-            tenant_id: user.tenant_id ?? student.tenant_id,
-            ciclo_escolar,
-            fecha_emision: fechaEmision,
-            fecha_vencimiento: resolvedDueDate.dueDate,
-            monto_base_centavos: concept.monto_centavos,
-            beca_aplicada: scholarship.effectivePercentage.toFixed(2),
-            recargo_aplicado_centavos: 0,
-            estado: "pendiente",
-          });
-          if (scholarship.scholarshipId && scholarship.effectivePercentage > 0) {
-            await pool.query(
-              `INSERT INTO charge_scholarship_applications
-                (charge_id, scholarship_id, tenant_id, effective_percentage, source)
-               VALUES ($1,$2,$3,$4,$5)
-               ON CONFLICT (charge_id, scholarship_id) DO NOTHING`,
-              [charge.id, scholarship.scholarshipId, user.tenant_id ?? student.tenant_id, scholarship.effectivePercentage, scholarship.source],
-            );
-          }
-          charges.push(charge);
-        }
-      }
-
-      // Notify real-time update for bulk charges
-      if (charges.length > 0) {
-        wsManager.notifyPaymentUpdate(
-          { bulk_operation: true, charges_created: charges.length }, 
-          'create', 
-          {
-            campus_id: campusId,
-            tenant_id: user.tenant_id,
-            created_by: user.id
-          }
-        );
-      }
-
-      res.status(201).json({ 
-        message: `Created ${charges.length} charges successfully`,
-        charges: charges.length 
-      });
-    } catch (error: any) {
-      if (sendDueDateResolutionError(res, error)) return;
-      res.status(500).json({ message: "Error creating charges" });
-    }
-  });
-
   // Get statistics for charge emission
   // /api/admin/cargos — base GET (alias de listado de cargos para cache invalidation)
   app.get("/api/admin/cargos", authenticateToken, async (req: any, res: any) => {
@@ -201,7 +111,8 @@ export function registerChargesRoutes(app: Express): void {
         storage.getConceptsByCampus(campusId)
       ]);
       const activeStudents = studentsResult.filter((s: any) => s.status === 'activo');
-      const avgAmount = conceptsResult.length > 0 ? (conceptsResult[0].monto_centavos || 450000) : 450000;
+      const conceptoConMonto = conceptsResult.find((c: any) => Number(c.monto_centavos) > 0);
+      const avgAmount = conceptoConMonto ? Number(conceptoConMonto.monto_centavos) : 0;
       res.json({
         alumnos_activos: activeStudents.length,
         conceptos_configurados: conceptsResult.length,
@@ -256,6 +167,14 @@ export function registerChargesRoutes(app: Express): void {
           alumnos_omitidos: skipped,
         });
       }
+      // Un concepto sin monto positivo no se emite con un importe inventado: se rechaza toda la emisión antes de crear nada.
+      const sinMonto = Array.from(new Map(plan.map((p) => [p.concept.id, p.concept])).values()).filter((c: any) => !(Number(c.monto_centavos) > 0));
+      if (sinMonto.length > 0) {
+        return res.status(422).json({
+          message: "Hay conceptos de colegiatura sin monto configurado; defina el monto antes de emitir",
+          conceptos_sin_monto: sinMonto.map((c: any) => ({ id: c.id, nombre: c.nombre })),
+        });
+      }
       // Se resuelve el vencimiento de todos los conceptos antes de crear nada: si a un nivel le falta su fecha
       // configurada, la emisión se rechaza completa y no queda a medias.
       const dueDates = new Map<number, string>();
@@ -292,7 +211,7 @@ export function registerChargesRoutes(app: Express): void {
             ciclo_escolar: ciclo_escolar || cicloEscolarActual(),
             fecha_emision: fechaEmision,
             fecha_vencimiento: dueDates.get(concept.id)!,
-            monto_base_centavos: concept.monto_centavos || 450000,
+            monto_base_centavos: Number(concept.monto_centavos),
             beca_aplicada: scholarship.effectivePercentage.toFixed(2),
             recargo_aplicado_centavos: 0,
             estado: 'pendiente',

@@ -10,7 +10,7 @@
  *   GET  /api/accounts-receivable             → RECEIVABLES.READ
  *
  * Endpoints protegidos (charges.ts):
- *   POST /api/admin/charges/bulk              → CHARGES.CREATE
+ *   POST /api/admin/cargos/extraordinario     → CHARGES.CREATE
  *   GET  /api/admin/cargos                    → CHARGES.READ
  *   GET  /api/admin/cargos/estadisticas       → CHARGES.READ
  *   POST /api/admin/cargos/generar-mensual    → CHARGES.CREATE
@@ -138,11 +138,11 @@ const getCargos     = (t: string) => fetch(`${BASE}/api/admin/cargos`,       { h
 const getEstadist   = (t: string) => fetch(`${BASE}/api/admin/cargos/estadisticas`, { headers: authH(t) });
 const getMorosos    = (t: string) => fetch(`${BASE}/api/admin/cargos/morosos`,      { headers: authH(t) });
 
-function postBulk(token: string) {
-  return fetch(`${BASE}/api/admin/charges/bulk`, {
+function postExtraordinario(token: string) {
+  return fetch(`${BASE}/api/admin/cargos/extraordinario`, {
     method : "POST",
     headers: { "Content-Type": "application/json", ...authH(token) },
-    body   : JSON.stringify({ campus_id: campusId, concept_id: 99999 }),
+    body   : JSON.stringify({ student_id: 99999999, monto: "100" }),
   });
 }
 
@@ -169,25 +169,25 @@ describe("CHG — Guards CHARGES/PAYMENTS/RECEIVABLES en endpoints financieros",
   // ──────────────────────────────────────────────────────────────────────────
   describe("BLOQUEO (403) — CHARGES.CREATE requerido para mutaciones de cargos", () => {
 
-    it("CHG-01: admisiones POST /api/admin/charges/bulk → 403 (no tiene CHARGES.CREATE)", async () => {
-      const resp = await postBulk(tokenAdmisiones);
+    it("CHG-01: admisiones POST /api/admin/cargos/extraordinario → 403 (no tiene CHARGES.CREATE)", async () => {
+      const resp = await postExtraordinario(tokenAdmisiones);
       expect(resp.status).toBe(403);
       const body = await resp.json();
       expect(body.message).toContain("permisos");
     });
 
-    it("CHG-02: asistente POST /api/admin/charges/bulk → 403", async () => {
-      const resp = await postBulk(tokenAsistente);
+    it("CHG-02: asistente POST /api/admin/cargos/extraordinario → 403", async () => {
+      const resp = await postExtraordinario(tokenAsistente);
       expect(resp.status).toBe(403);
     });
 
-    it("CHG-03: contador_general POST /api/admin/charges/bulk → 403", async () => {
-      const resp = await postBulk(tokenContador);
+    it("CHG-03: contador_general POST /api/admin/cargos/extraordinario → 403", async () => {
+      const resp = await postExtraordinario(tokenContador);
       expect(resp.status).toBe(403);
     });
 
-    it("CHG-04: auxiliar_contable POST /api/admin/charges/bulk → 403", async () => {
-      const resp = await postBulk(tokenAuxiliar);
+    it("CHG-04: auxiliar_contable POST /api/admin/cargos/extraordinario → 403", async () => {
+      const resp = await postExtraordinario(tokenAuxiliar);
       expect(resp.status).toBe(403);
     });
 
@@ -338,9 +338,9 @@ describe("CHG — Guards CHARGES/PAYMENTS/RECEIVABLES en endpoints financieros",
       expect(resp.status).toBe(200);
     });
 
-    it("CHG-28: administrador_campus POST /api/admin/charges/bulk → 200/400/404 (CHARGES.CREATE — guard pasa)", async () => {
-      const resp = await postBulk(tokenAdmin);
-      // Guard pasa; concepto inexistente → 404 ó sin alumnos activos → vacío
+    it("CHG-28: administrador_campus POST /api/admin/cargos/extraordinario → 400/404 (CHARGES.CREATE — guard pasa)", async () => {
+      const resp = await postExtraordinario(tokenAdmin);
+      // Guard pasa; alumno inexistente → 404
       expect(resp.status).not.toBe(403);
     });
 

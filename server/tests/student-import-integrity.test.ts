@@ -5,7 +5,7 @@
  * SI-02: la separación del nombre completo (heurística documentada).
  * SI-03: importación legada de alumnos: una coma entre comillas no parte la fila, el nombre se separa en apellidos,
  *        la simulación no escribe y reimportar el mismo archivo no duplica.
- * SI-04: editar un apellido recompone `nombre_completo`; editar otro dato lo conserva.
+ * SI-04: EduPay ya no edita alumnos (se editan en el Dashboard): PATCH responde 410 y no modifica el alumno.
  * SI-05: la importación incremental da el mismo resultado con o sin BOM.
  *
  * SI-03 a SI-05 requieren el servidor en localhost:5000, como el resto de pruebas de este directorio.
@@ -104,17 +104,16 @@ describe("Importación y edición de alumnos", () => {
     expect(dryAgain.body.skipped_duplicates).toBe(2);
   });
 
-  it("SI-04: editar un apellido recompone el nombre completo; editar otro dato lo conserva", async () => {
+  it("SI-04: editar un alumno responde 410 y no modifica sus datos (se edita en el Dashboard)", async () => {
     const patch = (data: object) => fetch(`${BASE}/api/admin/students/${studentId}`, {
       method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(data),
     });
     const nombreCompleto = async () => (await pool.query(`SELECT nombre_completo FROM students WHERE id = $1`, [studentId])).rows[0].nombre_completo;
-    expect((await patch({ apellido_paterno: "Nuevo" })).status).toBe(200);
-    expect(await nombreCompleto()).toBe("Luisa Nuevo Segunda");
-    expect((await patch({ nombres: "Luisa Fernanda", apellido_materno: "" })).status).toBe(200);
-    expect(await nombreCompleto()).toBe("Luisa Fernanda Nuevo Segunda");
-    expect((await patch({ grado: "4°" })).status).toBe(200);
-    expect(await nombreCompleto(), "otro dato no toca el nombre").toBe("Luisa Fernanda Nuevo Segunda");
+    const antes = await nombreCompleto();
+    for (const data of [{ apellido_paterno: "Nuevo" }, { nombres: "Luisa Fernanda", apellido_materno: "" }, { grado: "4°" }]) {
+      expect((await patch(data)).status, JSON.stringify(data)).toBe(410);
+    }
+    expect(await nombreCompleto(), "la edición retirada no toca el alumno").toBe(antes);
   });
 
   it("SI-05: la importación incremental da el mismo resultado con y sin BOM", async () => {

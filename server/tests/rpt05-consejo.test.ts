@@ -379,8 +379,9 @@ describe("CSJ — RPT-05 Reporte Consejo Directivo", () => {
     // El mes actual debe contener payment3 (55000 ¢) como ingresos
     expect(t[11].ingresos_centavos).toBe(55000);
 
-    // Con facturado=80000 y cobrado=55000: tasa=round(55000/80000×100)=69%, mora=31%
+    // Con facturado=80000 y cobrado=55000: tasa=round(55000/80000×100)=69%.
+    // La mora ya no se deriva de la tasa (100 - 69 = 31 era una cifra inventada); la del periodo está en kpis.mora.
     expect(t[11].tasa_cobro).toBe(69);
-    expect(t[11].mora).toBe(31);
+    expect(t[11].mora).toBeUndefined();
   });
 });

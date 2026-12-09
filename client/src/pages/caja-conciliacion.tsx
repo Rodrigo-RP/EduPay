@@ -699,12 +699,12 @@ export default function CajaConciliacion() {
                   value={pagoForm.estudiante_id}
                   onValueChange={(value) => setPagoForm({...pagoForm, estudiante_id: value, concepto_id: "", monto: ""})}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="estudiante">
                     <SelectValue placeholder="Buscar estudiante..." />
                   </SelectTrigger>
                   <SelectContent>
                     {students.map((student) => (
-                      <SelectItem key={student.id} value={String(student.id)}>
+                      <SelectItem key={student.id} value={String(student.id)} data-testid={`manual-payment-student-${student.id}`}>
                         {student.nombre_completo}{student.grado ? ` — ${student.grado}` : ""}
                       </SelectItem>
                     ))}
@@ -726,12 +726,12 @@ export default function CajaConciliacion() {
                     });
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="concepto">
                     <SelectValue placeholder={pagoForm.estudiante_id ? "Seleccionar cargo pendiente..." : "Primero selecciona un estudiante"} />
                   </SelectTrigger>
                   <SelectContent>
                     {availableCharges.map((charge) => (
-                      <SelectItem key={charge.id} value={String(charge.id)}>
+                      <SelectItem key={charge.id} value={String(charge.id)} data-testid={`manual-payment-charge-${charge.id}`}>
                         {charge.concept_name} — ${(charge.saldo_centavos / 100).toFixed(2)}
                       </SelectItem>
                     ))}
@@ -1866,6 +1866,12 @@ export default function CajaConciliacion() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            <iframe
+              title="Vista previa del recibo"
+              srcDoc={currentReceiptHTML}
+              className="h-72 w-full rounded border bg-white"
+              sandbox=""
+            />
             <div className="grid grid-cols-1 gap-3">
               <Button
                 onClick={() => shareReceipt(currentReceiptHTML, 'download')}

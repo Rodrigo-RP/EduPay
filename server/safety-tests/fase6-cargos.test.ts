@@ -67,4 +67,23 @@ describe("Fase 6 - Generación de cargos", () => {
     expect(bloque).toContain("METODOS_PAGO_MANUAL as readonly string[]");
     expect(read("server/lib/cash-payment.ts")).toContain('METODOS_PAGO_MANUAL = ["efectivo", "transferencia", "spei", "tarjeta"]');
   });
+
+  it("F6-08: Pagos es solo lectura (sin captura ni recibos nuevos) y Caja es la única pantalla que cobra efectivo", () => {
+    const pagos = read("client/src/pages/pagos.tsx");
+    for (const prohibido of ["/api/payments/manual", "/api/caja/pago-efectivo", "pagar-manual", "useMutation", "handleRegistrarPago", "showRegistrarPago"]) {
+      expect(pagos, prohibido).not.toContain(prohibido);
+    }
+    expect(pagos).toContain('<Link href="/caja-conciliacion">');
+    const caja = read("client/src/pages/caja-conciliacion.tsx");
+    expect(caja).toContain("/api/caja/pago-efectivo");
+    expect(caja).toContain('title="Vista previa del recibo"');
+    // Ninguna otra pantalla cobra efectivo por su cuenta (planes de pago usa pagar-manual para sus cuotas).
+    const otras = ["cargos.tsx", "emision-cargos.tsx", "estudiantes.tsx", "familias.tsx"];
+    for (const f of otras) {
+      let src = "";
+      try { src = read("client/src/pages/" + f); } catch { continue; }
+      expect(src, f).not.toContain("/api/payments/manual");
+      expect(src, f).not.toContain("/api/caja/pago-efectivo");
+    }
+  });
 });

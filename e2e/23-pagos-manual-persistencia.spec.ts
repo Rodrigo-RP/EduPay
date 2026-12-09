@@ -1,5 +1,5 @@
 /**
- * Pagos administrativos — evidencia de persistencia y anti-duplicación.
+ * Cobro en efectivo en Caja — evidencia de persistencia y anti-duplicación. Pagos es solo lectura.
  *
  * Recorrido: UI real → servidor confirma pero red falla → UI conserva datos →
  * reintento UI idempotente → recibo con datos reales → Neon → recarga.
@@ -75,51 +75,61 @@ test.afterAll(async () => {
   await db.query("UPDATE campuses SET onboarding_completado = $1 WHERE id = 1", [onboardingWasComplete]);
 });
 
-test("PM-01: confirma pago real, evita reintento duplicado y genera recibo del alumno seleccionado", async ({ page }) => {
+test("PM-01: Caja confirma pago real, evita reintento duplicado y genera recibo del alumno seleccionado", async ({ page }) => {
   expect(fixture).not.toBeNull();
   const data = fixture!;
   await loginAsAdmin(page);
+  // Pagos es solo lectura: no ofrece registrar pagos y manda a Caja.
   await page.evaluate(() => {
     window.history.pushState({}, "", "/pagos");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  await page.getByRole("button", { name: /^registrar pago$/i }).click();
-  const dialog = page.getByRole("dialog", { name: /registro de pagos manual/i });
+  await page.getByRole("heading", { name: "Gestión de Pagos", exact: true }).waitFor({ state: "visible", timeout: 20_000 });
+  await expect(page.getByRole("button", { name: /^registrar pago$/i })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /cobrar en caja/i })).toBeVisible();
 
-  await dialog.getByLabel("Estudiante").click();
+  await page.evaluate(() => {
+    window.history.pushState({}, "", "/caja-conciliacion");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  const form = page.getByRole("tabpanel").first();
+  await form.getByLabel("Estudiante").click();
   await page.getByTestId(`manual-payment-student-${data.studentId}`).click();
-  await dialog.getByLabel("Cargo pendiente").click();
+  await form.getByLabel(/concepto a pagar/i).click();
   await page.getByTestId(`manual-payment-charge-${data.chargeId}`).click();
-  await dialog.getByLabel(/monto recibido/i).fill((data.amountCentavos / 100).toFixed(2));
-  await dialog.getByLabel(/recibido por/i).fill("E2E Caja");
-  await dialog.getByLabel(/observaciones/i).fill("E2E pago confirmado");
+  await form.getByLabel(/monto recibido/i).fill((data.amountCentavos / 100).toFixed(2));
+  await form.getByLabel(/recibido por/i).fill("E2E Caja");
+  await form.getByLabel(/observaciones/i).fill("E2E pago confirmado");
 
   // El servidor recibe y confirma la primera solicitud, pero la interfaz recibe
   // una falla de red. El retry debe reutilizar la misma clave de idempotencia.
-  await page.route("**/api/payments/manual", async (route) => {
+  await page.route("**/api/caja/pago-efectivo", async (route) => {
     const persistedResponse = await route.fetch();
-    const persistedPayload = await persistedResponse.json() as { payment?: { id?: number } };
-    paymentId = Number(persistedPayload.payment?.id || 0);
+    const persistedPayload = await persistedResponse.json() as { payment_id?: number };
+    paymentId = Number(persistedPayload.payment_id || 0);
     await route.fulfill({
       status: 503,
       contentType: "application/json",
       body: JSON.stringify({ message: "Falla de red simulada después de confirmar" }),
     });
   });
-  await dialog.getByRole("button", { name: /registrar pago y emitir recibo/i }).click();
-  await expect(page.getByText("No se pudo registrar el pago", { exact: true })).toBeVisible();
-  await expect(dialog.getByLabel(/monto recibido/i)).toHaveValue((data.amountCentavos / 100).toFixed(2));
+  await form.getByRole("button", { name: /registrar pago y emitir recibo/i }).click();
+  await expect(page.getByText("Error al registrar pago", { exact: true })).toBeVisible();
+  await expect(form.getByLabel(/monto recibido/i)).toHaveValue((data.amountCentavos / 100).toFixed(2));
   await expect(page.getByRole("dialog", { name: /opciones de recibo fiscal/i })).not.toBeVisible();
 
-  await page.unroute("**/api/payments/manual");
-  const retried = page.waitForResponse("**/api/payments/manual");
-  await dialog.getByRole("button", { name: /registrar pago y emitir recibo/i }).click();
+  await page.unroute("**/api/caja/pago-efectivo");
+  const retried = page.waitForResponse("**/api/caja/pago-efectivo");
+  await form.getByRole("button", { name: /registrar pago y emitir recibo/i }).click();
   const retryResponse = await retried;
   expect(retryResponse.status()).toBeLessThan(300);
-  const saved = await retryResponse.json() as { payment: { id: number; charge_id: number; monto_centavos: number } };
-  paymentId = saved.payment.id;
+  const saved = await retryResponse.json() as { payment_id: number; monto_centavos: number; idempotent?: boolean };
+  // El primer intento ya se había confirmado: el reintento repite esa misma operación, no cobra otra vez.
+  expect(saved.idempotent).toBe(true);
+  expect(saved.payment_id).toBe(paymentId);
+  paymentId = saved.payment_id;
 
-  await expect(page.getByText("Pago registrado exitosamente", { exact: true })).toBeVisible();
+  await expect(page.getByText("Pago registrado", { exact: true })).toBeVisible();
   const receipt = page.getByRole("dialog", { name: /opciones de recibo fiscal/i });
   await expect(receipt).toBeVisible();
   const receiptPreview = receipt.frameLocator('iframe[title="Vista previa del recibo"]');

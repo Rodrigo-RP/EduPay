@@ -501,12 +501,12 @@ export default function Cargos() {
               <div className="space-y-6 max-w-2xl">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2 col-span-2">
-                    <Label>Descripción del cargo *</Label>
-                    <Input placeholder="Excursión, Material especial, Evento…" value={extForm.descripcion} onChange={(e) => setExtForm({ ...extForm, descripcion: e.target.value })} />
+                    <Label htmlFor="ext-descripcion">Descripción del cargo *</Label>
+                    <Input id="ext-descripcion" placeholder="Excursión, Material especial, Evento…" value={extForm.descripcion} onChange={(e) => setExtForm({ ...extForm, descripcion: e.target.value })} />
                   </div>
                   <div className="space-y-2">
-                    <Label>Monto (pesos MXN) *</Label>
-                    <Input type="number" min="1" placeholder="500.00" value={extForm.monto_pesos} onChange={(e) => setExtForm({ ...extForm, monto_pesos: e.target.value })} />
+                    <Label htmlFor="ext-monto">Monto (pesos MXN) *</Label>
+                    <Input id="ext-monto" type="number" min="1" placeholder="500.00" value={extForm.monto_pesos} onChange={(e) => setExtForm({ ...extForm, monto_pesos: e.target.value })} />
                   </div>
                   <div className="space-y-2 col-span-2">
                     <Label htmlFor="ext-alumno">Alumno puntual (opcional)</Label>
@@ -540,12 +540,12 @@ export default function Cargos() {
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label>Fecha de emisión</Label>
-                    <Input type="date" value={extForm.fecha_emision} onChange={(e) => setExtForm({ ...extForm, fecha_emision: e.target.value })} />
+                    <Label htmlFor="ext-fecha-emision">Fecha de emisión</Label>
+                    <Input id="ext-fecha-emision" type="date" value={extForm.fecha_emision} onChange={(e) => setExtForm({ ...extForm, fecha_emision: e.target.value })} />
                   </div>
                   <div className="space-y-2">
-                    <Label>Fecha de vencimiento *</Label>
-                    <Input type="date" value={extForm.fecha_vencimiento} onChange={(e) => setExtForm({ ...extForm, fecha_vencimiento: e.target.value })} />
+                    <Label htmlFor="ext-fecha-vencimiento">Fecha de vencimiento *</Label>
+                    <Input id="ext-fecha-vencimiento" type="date" value={extForm.fecha_vencimiento} onChange={(e) => setExtForm({ ...extForm, fecha_vencimiento: e.target.value })} />
                   </div>
                 </div>
                 <Button className="bg-purple-600 hover:bg-purple-700" onClick={handleExtGenerate} disabled={generateMutation.isPending}>

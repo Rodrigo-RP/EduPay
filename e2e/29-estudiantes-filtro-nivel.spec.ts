@@ -83,8 +83,7 @@ test.describe("Estudiantes — filtro por nivel", () => {
     await expect(page.getByText(/sin resultados/i)).toHaveCount(0);
   });
 
-  test("FN-02: Editar alumno muestra Nivel y Turno aunque estén guardados en minúsculas", async ({ page }) => {
-    await db.query("UPDATE students SET turno = 'matutino' WHERE id = $1", [studentIds[0]]);
+  test("FN-02: la tarjeta del alumno no ofrece edición (los alumnos se editan en el Dashboard)", async ({ page }) => {
     await restoreSession(page);
     await page.evaluate(() => {
       window.history.pushState({}, "", "/estudiantes");
@@ -93,18 +92,9 @@ test.describe("Estudiantes — filtro por nivel", () => {
     await page.getByPlaceholder(/buscar por nombre/i).fill(nombrePrimaria);
     const tarjeta = page.locator("div.grid > div").filter({ hasText: nombrePrimaria }).first();
     await expect(tarjeta).toBeVisible();
-    await tarjeta.getByRole("button").filter({ has: page.locator("svg") }).first().waitFor();
-    // El botón de editar es el que abre el diálogo "Editar alumno".
-    const botones = tarjeta.getByRole("button");
-    const total = await botones.count();
-    for (let i = 0; i < total; i++) {
-      await botones.nth(i).click();
-      if (await page.getByRole("dialog").getByText("Editar alumno").isVisible().catch(() => false)) break;
-      await page.keyboard.press("Escape");
-    }
-    const dialogo = page.getByRole("dialog");
-    await expect(dialogo.getByText("Editar alumno")).toBeVisible();
-    await expect(dialogo.getByRole("combobox").filter({ hasText: /^Primaria$/ })).toHaveCount(1);
-    await expect(dialogo.getByRole("combobox").filter({ hasText: /^Matutino$/ })).toHaveCount(1);
+    // Desde la fase 1-3 EduPay solo consulta alumnos: ni botón ni diálogo de edición (PATCH responde 410, ver SI-04).
+    await expect(tarjeta.getByRole("button", { name: /editar/i })).toHaveCount(0);
+    await expect(tarjeta.getByTitle(/editar/i)).toHaveCount(0);
+    await expect(page.getByText("Editar alumno")).toHaveCount(0);
   });
 });

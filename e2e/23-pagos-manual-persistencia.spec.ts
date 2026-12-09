@@ -93,8 +93,14 @@ test("PM-01: Caja confirma pago real, evita reintento duplicado y genera recibo 
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   const form = page.getByRole("tabpanel").first();
-  await form.getByLabel("Estudiante").click();
-  await page.getByTestId(`manual-payment-student-${data.studentId}`).click();
+  // La pestaña de efectivo es un componente interno que se vuelve a montar cuando llegan las consultas de la página
+  // y cierra el buscador a media selección; se reintenta abrir y elegir hasta que el alumno quede seleccionado.
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await form.getByLabel("Estudiante").click({ timeout: 3_000 });
+    await page.getByTestId(`manual-payment-student-${data.studentId}`).click({ timeout: 3_000 });
+    await expect(form.getByLabel("Estudiante")).not.toHaveText(/buscar estudiante/i, { timeout: 1_000 });
+  }).toPass({ timeout: 25_000 });
   await form.getByLabel(/concepto a pagar/i).click();
   await page.getByTestId(`manual-payment-charge-${data.chargeId}`).click();
   await form.getByLabel(/monto recibido/i).fill((data.amountCentavos / 100).toFixed(2));

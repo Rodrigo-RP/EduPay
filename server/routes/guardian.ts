@@ -826,7 +826,7 @@ export async function registerGuardianRoutes(
         // Beca real — precisión a 2 decimales para no perder centavos
         let discountPct     = 0;   // porcentaje exacto con 2 decimales
         let discountCentavos = 0;  // fuente de verdad para el monto descontado
-        const chargeDate = fecha_emision || defaultIssueDate;ñ
+        const chargeDate = fecha_emision || defaultIssueDate;
         const scholarship = aplicar_becas
           ? await resolveEffectiveScholarship(pool, {
               studentId: Number(student.id),

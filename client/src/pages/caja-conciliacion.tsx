@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { StudentCombobox } from "@/components/student-combobox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -195,7 +196,7 @@ export default function CajaConciliacion() {
     // Llave de idempotencia del cobro en curso: un doble clic o un reintento tras un fallo de red repite la misma
     // operación en el servidor y no cobra dos veces. Se renueva al cambiar los datos o al registrarse el cobro.
     const pagoKey = useRef<{ firma: string; llave: string } | null>(null);
-    const { data: manualOptions } = useQuery<ManualPaymentOptions>({
+    const { data: manualOptions, isLoading: opcionesLoading, isError: opcionesError } = useQuery<ManualPaymentOptions>({
       queryKey: ["/api/payments/manual-options"],
       staleTime: 0,
     });
@@ -695,21 +696,17 @@ export default function CajaConciliacion() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
                 <Label htmlFor="estudiante">Estudiante</Label>
-                <Select
+                <StudentCombobox
+                  id="estudiante"
+                  students={students}
                   value={pagoForm.estudiante_id}
-                  onValueChange={(value) => setPagoForm({...pagoForm, estudiante_id: value, concepto_id: "", monto: ""})}
-                >
-                  <SelectTrigger id="estudiante">
-                    <SelectValue placeholder="Buscar estudiante..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {students.map((student) => (
-                      <SelectItem key={student.id} value={String(student.id)} data-testid={`manual-payment-student-${student.id}`}>
-                        {student.nombre_completo}{student.grado ? ` — ${student.grado}` : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  onChange={(value) => setPagoForm({ ...pagoForm, estudiante_id: value, concepto_id: "", monto: "" })}
+                  placeholder="Buscar estudiante..."
+                  isLoading={opcionesLoading}
+                  errorText={opcionesError ? "No se pudo cargar la lista de alumnos con cargos pendientes; recarga la página" : undefined}
+                  emptyText="No hay alumnos con cargos pendientes por cobrar"
+                  testIdPrefix="manual-payment-student"
+                />
               </div>
 
           <div>

@@ -86,4 +86,19 @@ describe("Fase 6 - Generación de cargos", () => {
       expect(src, f).not.toContain("/api/caja/pago-efectivo");
     }
   });
+
+  it("F6-09: el selector de alumno de Cargos y de Caja busca por texto y avisa cuando la lista falla o viene vacía", () => {
+    const combo = read("client/src/components/student-combobox.tsx");
+    expect(combo).toContain("CommandInput");
+    expect(combo).toContain('normalize("NFD")');
+    expect(combo).toContain("errorText");
+    expect(combo).toContain("emptyText");
+    for (const f of ["client/src/pages/cargos.tsx", "client/src/pages/caja-conciliacion.tsx"]) {
+      const src = read(f);
+      expect(src, f).toContain("<StudentCombobox");
+      expect(src, f).toContain("errorText=");
+    }
+    // El de Cargos ya no es un Select sin buscador con la opción "todos".
+    expect(read("client/src/pages/cargos.tsx")).not.toContain('value={extForm.student_id || "todos"}');
+  });
 });

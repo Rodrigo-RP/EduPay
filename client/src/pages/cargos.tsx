@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { StudentCombobox } from "@/components/student-combobox";
 import { GeneracionMensual, GeneracionDesdeCatalogo, RecargosYMora } from "@/components/cargos-paneles";
 import {
   FileText, Plus, AlertTriangle, CheckCircle, Clock, DollarSign,
@@ -87,7 +88,7 @@ export default function Cargos() {
     },
   });
 
-  const { data: alumnos = [] } = useQuery<any[]>({ queryKey: ["/api/admin/students"] });
+  const { data: alumnos = [], isLoading: alumnosLoading, isError: alumnosError } = useQuery<any[]>({ queryKey: ["/api/admin/students"] });
 
   // Totales de cartera calculados en el servidor (misma definición que dashboard y reportes), no sumando la lista en pantalla.
   const { data: resumen } = useQuery<{ pendiente_centavos: number; vencido_centavos: number; cargos_abiertos: number; cargos_vencidos: number }>({
@@ -499,16 +500,22 @@ export default function Cargos() {
                     <Input type="number" min="1" placeholder="500.00" value={extForm.monto_pesos} onChange={(e) => setExtForm({ ...extForm, monto_pesos: e.target.value })} />
                   </div>
                   <div className="space-y-2 col-span-2">
-                    <Label>Alumno puntual (opcional)</Label>
-                    <Select value={extForm.student_id || "todos"} onValueChange={(v) => setExtForm({ ...extForm, student_id: v === "todos" ? "" : v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="todos">Todos los alumnos del nivel elegido</SelectItem>
-                        {(alumnos as any[]).filter((s: any) => s.status === "activo").map((s: any) => (
-                          <SelectItem key={s.id} value={String(s.id)}>{s.nombre_completo}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <Label htmlFor="ext-alumno">Alumno puntual (opcional)</Label>
+                    <StudentCombobox
+                      id="ext-alumno"
+                      students={(alumnos as any[]).filter((s: any) => s.status === "activo")}
+                      value={extForm.student_id}
+                      onChange={(id) => setExtForm({ ...extForm, student_id: id })}
+                      placeholder="Todos los alumnos del nivel elegido (o busca uno)"
+                      isLoading={alumnosLoading}
+                      errorText={alumnosError ? "No se pudo cargar la lista de alumnos; verifica tu permiso o recarga la página" : undefined}
+                      emptyText="No hay alumnos activos en este campus"
+                    />
+                    {extForm.student_id && (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setExtForm({ ...extForm, student_id: "" })}>
+                        Quitar alumno (aplicar a todos los del nivel)
+                      </Button>
+                    )}
                   </div>
                   <div className="space-y-2">
                     <Label>Aplicar a</Label>

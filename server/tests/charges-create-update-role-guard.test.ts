@@ -10,13 +10,15 @@ import { schoolDate, SCHOOL_TODAY_SQL } from "../../shared/school-date";
  *
  * Guards aplicados:
  *   POST /api/admin/cargos/extraordinario              → CHARGES.CREATE
- *   POST /api/admin/charges/:chargeId/pagar-manual     → CHARGES.UPDATE
+ *   POST /api/admin/charges/:chargeId/pagar-manual     → PAYMENTS.PROCESS (captura de dinero, igual que Caja)
  *   POST /api/planes-pago                              → CHARGES.CREATE
  *   PATCH /api/planes-pago/:id/cancelar                → CHARGES.UPDATE
  *
  * Tests:
  *   CLG-01  contador_general → 403 en POST extraordinario; sin charge nuevo en DB
- *   CLG-02  contador_general → 403 en POST pagar-manual; charge sigue 'pendiente'
+ *   CLG-02  auxiliar_contable (sin PAYMENTS.PROCESS) → 403 en POST pagar-manual; charge sigue 'pendiente'
+ *   CLG-13  contador_general (con PAYMENTS.PROCESS) → 200 en POST pagar-manual
+ *   CLG-14  método de pago fuera de la lista → 400; charge sigue 'pendiente'
  *   CLG-03  contador_general → 403 en POST planes-pago; sin plan nuevo en DB
  *   CLG-04  contador_general → 403 en PATCH cancelar; plan sigue 'activo'
  *   CLG-05  administrador_campus → 201 en POST extraordinario (control positivo)
@@ -64,6 +66,9 @@ const extraChargeIds: number[] = [];
 
 // ── JWTs ──────────────────────────────────────────────────────────────────
 let tokenContadorGeneral:  string;
+let tokenAuxiliarContable: string;
+let chargeForCGPagarManual: number;
+let chargeForMetodoInvalido: number;
 let tokenAdminCampus:      string;
 let tokenAdminGeneral:     string;
 
@@ -157,6 +162,8 @@ beforeAll(async () => {
   chargeFor403PagarManual = await mkCharge(50_000);
   chargeForACPagarManual  = await mkCharge(50_000);
   chargeForAGPagarManual  = await mkCharge(50_000);
+  chargeForCGPagarManual  = await mkCharge(50_000);
+  chargeForMetodoInvalido = await mkCharge(50_000);
 
   // Charges para planes-pago (Mode A reestructuracion) + verificación 403
   chargeFor403Plan = await mkCharge(75_000);
@@ -171,6 +178,7 @@ beforeAll(async () => {
   // JWTs — sin 'id' para evitar rollback silencioso del audit_log FK
   const base = { campus_id: campusId, tenant_id: tenantId };
   tokenContadorGeneral = jwt.sign({ ...base, role: "contador_general"    }, JWT_SECRET, { expiresIn: "1h" });
+  tokenAuxiliarContable = jwt.sign({ ...base, role: "auxiliar_contable"  }, JWT_SECRET, { expiresIn: "1h" });
   tokenAdminCampus     = jwt.sign({ ...base, role: "administrador_campus"}, JWT_SECRET, { expiresIn: "1h" });
   tokenAdminGeneral    = jwt.sign({ ...base, role: "administrador_general"}, JWT_SECRET, { expiresIn: "1h" });
 });
@@ -318,12 +326,12 @@ describe("POST /api/admin/cargos/extraordinario — guard CHARGES.CREATE", () =>
 // ═══════════════════════════════════════════════════════════════════════════
 // 2. POST /api/admin/charges/:chargeId/pagar-manual
 // ═══════════════════════════════════════════════════════════════════════════
-describe("POST /api/admin/charges/:chargeId/pagar-manual — guard CHARGES.UPDATE", () => {
-  it("CLG-02: contador_general → 403, charge sigue 'pendiente', sin payment creado", async () => {
+describe("POST /api/admin/charges/:chargeId/pagar-manual — guard PAYMENTS.PROCESS", () => {
+  it("CLG-02: auxiliar_contable → 403, charge sigue 'pendiente', sin payment creado", async () => {
     const { status, body } = await apiFetch(
       "POST",
       `/api/admin/charges/${chargeFor403PagarManual}/pagar-manual`,
-      tokenContadorGeneral,
+      tokenAuxiliarContable,
       { metodo: "efectivo" },
     );
 
@@ -355,6 +363,32 @@ describe("POST /api/admin/charges/:chargeId/pagar-manual — guard CHARGES.UPDAT
       `SELECT estado FROM charges WHERE id = $1`, [chargeForACPagarManual],
     );
     expect(r.rows[0].estado).toBe("pagado");
+  });
+
+  it("CLG-13: contador_general → 200, charge pagado (tiene PAYMENTS.PROCESS)", async () => {
+    const { status } = await apiFetch(
+      "POST",
+      `/api/admin/charges/${chargeForCGPagarManual}/pagar-manual`,
+      tokenContadorGeneral,
+      { metodo: "efectivo" },
+    );
+    expect(status).toBe(200);
+    const r = await pool.query(`SELECT estado FROM charges WHERE id = $1`, [chargeForCGPagarManual]);
+    expect(r.rows[0].estado).toBe("pagado");
+  });
+
+  it("CLG-14: método de pago fuera de la lista → 400, charge sigue 'pendiente' y sin payment", async () => {
+    const { status } = await apiFetch(
+      "POST",
+      `/api/admin/charges/${chargeForMetodoInvalido}/pagar-manual`,
+      tokenAdminCampus,
+      { metodo: "bitcoin" },
+    );
+    expect(status).toBe(400);
+    const r = await pool.query(`SELECT estado FROM charges WHERE id = $1`, [chargeForMetodoInvalido]);
+    expect(r.rows[0].estado).toBe("pendiente");
+    const pRow = await pool.query(`SELECT COUNT(*) AS n FROM payments WHERE charge_id = $1`, [chargeForMetodoInvalido]);
+    expect(Number(pRow.rows[0].n)).toBe(0);
   });
 
   it("CLG-10: administrador_general → 200, charge pagado (regresión)", async () => {

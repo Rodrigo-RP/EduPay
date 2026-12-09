@@ -40,4 +40,31 @@ describe("Fase 6 - Generación de cargos", () => {
     for (const panel of ["GeneracionMensual", "GeneracionDesdeCatalogo", "RecargosYMora"]) expect(cargos).toContain("<" + panel + " />");
     expect(read("server/assistant-knowledge.ts")).not.toContain('route: "/emision-cargos"');
   });
+
+  it("F6-06: los tres cobros manuales escriben el pago por la misma función y ninguna ruta inserta en payments por su cuenta", () => {
+    for (const f of ["server/routes/payments.ts", "server/routes/conciliacion.ts", "server/routes/charges.ts"]) {
+      const src = read(f);
+      expect(src, f).toContain("registrarCobroEfectivo(client");
+      expect(src, f).toContain("CashPaymentError");
+    }
+    const manual = read("server/routes/payments.ts");
+    const bloque = manual.slice(manual.indexOf('app.post("/api/payments/manual"'));
+    expect(bloque.slice(0, bloque.indexOf("Error registrando pago manual"))).not.toContain("INSERT INTO payments");
+    const caja = read("server/routes/conciliacion.ts");
+    const cajaBloque = caja.slice(caja.indexOf('app.post("/api/caja/pago-efectivo"'));
+    expect(cajaBloque.slice(0, cajaBloque.indexOf("/api/caja/pagos-efectivo"))).not.toContain("INSERT INTO payments");
+    const core = read("server/lib/cash-payment.ts");
+    expect(core).toContain("FOR UPDATE OF c");
+    expect(core).toContain("c.tenant_id = $2 AND s.campus_id = $3");
+    expect(core.split("INSERT INTO payments").length - 1).toBe(1);
+  });
+
+  it("F6-07: pagar-manual exige PAYMENTS.PROCESS y valida el método contra una lista cerrada", () => {
+    const src = read("server/routes/charges.ts");
+    const bloque = src.slice(src.indexOf('app.post("/api/admin/charges/:chargeId/pagar-manual"'));
+    expect(bloque).toContain("hasPermissionForUser((req as any).user, MODULES.PAYMENTS, ACTIONS.PROCESS)");
+    expect(bloque).not.toContain("MODULES.CHARGES, ACTIONS.UPDATE");
+    expect(bloque).toContain("METODOS_PAGO_MANUAL as readonly string[]");
+    expect(read("server/lib/cash-payment.ts")).toContain('METODOS_PAGO_MANUAL = ["efectivo", "transferencia", "spei", "tarjeta"]');
+  });
 });

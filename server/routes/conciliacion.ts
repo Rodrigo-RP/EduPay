@@ -20,6 +20,7 @@ import { cashRefundOutflows } from "../lib/refund-cash";
 import { familyCreditExceptions } from "../lib/family-credit-service";
 import { chargeBalance } from "../../shared/charge-balance";
 import { CashClosedError, assertCashDayOpen, lockCashDay } from "../lib/cash-closure";
+import { CashPaymentError, registrarCobroEfectivo } from "../lib/cash-payment";
 import { OPEN_BALANCES_SQL, studentRiskSql } from "../lib/portfolio";
 
 function fechaCiudadDeMexico(): string {
@@ -754,89 +755,14 @@ export function registerConciliacionRoutes(app: Express): void {
         // Un cobro nuevo no entra después del corte de caja del día.
         await assertCashDayOpen(client, Number(tenantIdCaja), Number(campusId));
 
-        // Lock del cargo — serializa doble cobro concurrente
-        const lockRes = await client.query(
-          `SELECT id, monto_base_centavos, beca_aplicada, recargo_aplicado_centavos, estado
-           FROM charges WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
-          [chargeId, tenantIdCaja]
-        );
-        if (!(lockRes.rows as any[]).length) {
-          await client.query("ROLLBACK");
-          return res.status(404).json({ message: "Cargo no encontrado", payment_id: null, monto_centavos: montoOperador });
-        }
-        const locked = (lockRes.rows as any[])[0];
-
-        if (["pagado", "cancelado"].includes(locked.estado)) {
-          await client.query("ROLLBACK");
-          return res.status(409).json({ message: "El cargo ya fue pagado o cancelado", payment_id: null, monto_centavos: montoOperador });
-        }
-
-        // Saldo pendiente real (dentro del mismo client)
-        const saldoRes = await client.query(
-          `SELECT COALESCE(SUM(pa.amount_centavos), 0)::bigint AS ya_pagado
-           FROM payment_applications pa WHERE pa.charge_id = $1`,
-          [chargeId]
-        );
-        const yaPagado = Number((saldoRes.rows as any[])[0].ya_pagado);
-        // Mismo saldo que la tarjeta: monto menos beca, más recargo, menos lo ya aplicado.
-        const saldoPendiente = chargeBalance({ ...locked, ya_pagado: yaPagado }).pendiente_centavos;
-
-        if (saldoPendiente <= 0) {
-          await client.query("ROLLBACK");
-          return res.status(422).json({ message: "El cargo ya tiene saldo cero", payment_id: null, monto_centavos: montoOperador });
-        }
-
-        // Calcular cuánto se aplica al cargo y cuánto sobra
-        montoAplicado = Math.min(montoOperador, saldoPendiente);
-        const excedente = montoOperador - montoAplicado; // 0 si no sobra nada
-        newEstado = montoAplicado >= saldoPendiente ? "pagado" : "parcial";
-
-        const referencia = referenciaLlave ?? `CAJA-${Date.now()}`;
-        // El payment registra el MONTO TOTAL COBRADO (efectivo recibido en caja)
-        // — importante para cuadre de caja. La payment_application aplica solo
-        // lo que cubre el cargo.
-        const payRow = await client.query(
-          `INSERT INTO payments
-             (tenant_id, charge_id, guardian_id, metodo, referencia_pasarela,
-              monto_centavos, fecha_pago, estado)
-           VALUES ($1,$2,NULL,'efectivo',$3,$4,${SCHOOL_TODAY_SQL},'exitoso') RETURNING id`,
-          [tenantIdCaja, chargeId, referencia, montoOperador]
-        );
-        paymentId = (payRow.rows as any[])[0].id;
-
-        // Ledger entry: solo la parte que cubre el cargo
-        await client.query(
-          `INSERT INTO payment_applications (payment_id, charge_id, amount_centavos, applied_at)
-           VALUES ($1,$2,$3,NOW())`,
-          [paymentId, chargeId, montoAplicado]
-        );
-
-        await client.query(
-          `UPDATE charges SET estado = $1, updated_at = NOW() WHERE id = $2`,
-          [newEstado, chargeId]
-        );
-
-        // Si hubo excedente → registrar como saldo a favor de la familia
-        if (excedente > 0) {
-          // Buscar la familia del alumno (puede no tener ninguna)
-          const familyRow = await client.query(
-            `SELECT family_id FROM family_students WHERE student_id = $1 LIMIT 1`,
-            [estudiante_id]
-          );
-          const creditFamilyId = (familyRow.rows as any[])[0]?.family_id ?? null;
-
-          await client.query(
-            `INSERT INTO family_credits
-               (tenant_id, campus_id, family_id, student_id, payment_id,
-                amount_centavos, origen, descripcion)
-             VALUES ($1,$2,$3,$4,$5,$6,'excedente_caja',$7)`,
-            [
-              tenantIdCaja, campusId, creditFamilyId, estudiante_id, paymentId,
-              excedente,
-              `Cambio en cobro de caja — pago $${(montoOperador / 100).toFixed(2)}, cargo $${(saldoPendiente / 100).toFixed(2)}`,
-            ]
-          );
-        }
+        const cobro = await registrarCobroEfectivo(client, {
+          tenantId: Number(tenantIdCaja), campusId: Number(campusId), chargeId,
+          modo: "con_cambio", montoCentavos: montoOperador, metodo: "efectivo",
+          referencia: referenciaLlave ?? `CAJA-${Date.now()}`,
+        });
+        paymentId = cobro.paymentId;
+        montoAplicado = cobro.montoAplicadoCentavos;
+        newEstado = cobro.nuevoEstado;
 
         await client.query("COMMIT");
       } catch (err) {
@@ -883,6 +809,9 @@ export function registerConciliacionRoutes(app: Express): void {
     } catch (error: any) {
       if (error instanceof CashClosedError) {
         return res.status(error.status).json({ message: error.message, code: error.code, payment_id: null });
+      }
+      if (error instanceof CashPaymentError) {
+        return res.status(error.status).json({ message: error.message, payment_id: null });
       }
       res.status(500).json({ message: "Error interno del servidor" });
     }

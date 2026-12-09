@@ -22,6 +22,7 @@ import { z } from "zod/v4";
 import { integerWithExistingLimits } from "../../shared/zod-compat";
 import { chargeBalance } from "../../shared/charge-balance";
 import { CashClosedError, assertCashDayOpen, lockCashDay } from "../lib/cash-closure";
+import { CashPaymentError, registrarCobroEfectivo } from "../lib/cash-payment";
 
 export function registerPaymentRoutes(app: Express): void {
   app.get("/api/payments/manual-options", authenticateToken, async (req: any, res) => {
@@ -161,89 +162,44 @@ export function registerPaymentRoutes(app: Express): void {
       // un pago nuevo no entra después del corte.
       await assertCashDayOpen(client, tenantId, campusId);
 
-      const locked = await client.query(
-        `SELECT c.id, c.student_id, c.monto_base_centavos, c.beca_aplicada, c.recargo_aplicado_centavos,
-                c.estado, s.nombre_completo AS student_name, s.grado AS student_grade,
+      const cobro = await registrarCobroEfectivo(client, {
+        tenantId, campusId, chargeId: charge_id, studentId: student_id,
+        modo: "exacto", montoCentavos: amount_centavos, metodo: "efectivo", referencia: manualReference,
+      });
+      const detail = (await client.query(
+        `SELECT p.fecha_pago, s.nombre_completo AS student_name, s.grado AS student_grade,
                 s.id_referencia AS student_reference, co.nombre AS concept_name
-           FROM charges c
+           FROM payments p
+           JOIN charges c ON c.id = p.charge_id
            JOIN students s ON s.id = c.student_id
            JOIN concepts co ON co.id = c.concept_id
-          WHERE c.id = $1 AND c.student_id = $2 AND s.campus_id = $3 AND c.tenant_id = $4
-          FOR UPDATE`,
-        [charge_id, student_id, campusId, tenantId],
-      );
-      if (!locked.rows.length) {
-        await client.query("ROLLBACK");
-        return res.status(404).json({ message: "El cargo no pertenece al estudiante o campus seleccionado" });
-      }
-      const charge = locked.rows[0] as any;
-      if (["pagado", "cancelado"].includes(charge.estado)) {
-        await client.query("ROLLBACK");
-        return res.status(409).json({ message: "El cargo ya fue pagado o está cancelado" });
-      }
-
-      const applied = await client.query(
-        `SELECT COALESCE(SUM(amount_centavos), 0)::bigint AS paid_centavos
-           FROM payment_applications
-          WHERE charge_id = $1`,
-        [charge_id],
-      );
-      // Mismo saldo que la tarjeta: monto menos beca, más recargo, menos lo ya aplicado.
-      const balance = chargeBalance({ ...charge, ya_pagado: applied.rows[0].paid_centavos }).pendiente_centavos;
-      if (balance <= 0) {
-        await client.query("ROLLBACK");
-        return res.status(409).json({ message: "El cargo ya tiene saldo cero" });
-      }
-      if (amount_centavos > balance) {
-        await client.query("ROLLBACK");
-        return res.status(409).json({ message: "El monto excede el saldo pendiente real del cargo" });
-      }
-
-      const payment = await client.query(
-        `INSERT INTO payments
-          (tenant_id, charge_id, guardian_id, metodo, referencia_pasarela,
-           monto_centavos, fecha_pago, estado)
-         VALUES ($1, $2, NULL, 'efectivo', $3, $4, ${SCHOOL_TODAY_SQL}, 'exitoso')
-         RETURNING id, charge_id, monto_centavos, fecha_pago`,
-        [tenantId, charge_id, manualReference, amount_centavos],
-      );
-      const paymentRow = payment.rows[0];
-
-      await client.query(
-        `INSERT INTO payment_applications (payment_id, charge_id, amount_centavos, applied_at)
-         VALUES ($1, $2, $3, NOW())`,
-        [paymentRow.id, charge_id, amount_centavos],
-      );
-      await client.query(
-        `UPDATE charges
-            SET estado = CASE WHEN $2 = $3 THEN 'pagado' ELSE 'parcial' END,
-                updated_at = NOW()
-          WHERE id = $1`,
-        [charge_id, amount_centavos, balance],
-      );
+          WHERE p.id = $1`,
+        [cobro.paymentId],
+      )).rows[0];
       await client.query("COMMIT");
 
       res.status(201).json({
         success: true,
         payment: {
-          id: paymentRow.id,
+          id: cobro.paymentId,
           charge_id: charge_id,
-          monto_centavos: Number(paymentRow.monto_centavos),
-          fecha_pago: paymentRow.fecha_pago,
+          monto_centavos: cobro.montoCobradoCentavos,
+          fecha_pago: detail.fecha_pago,
         },
         student: {
           id: student_id,
-          nombre_completo: charge.student_name,
-          grado: charge.student_grade,
-          id_referencia: charge.student_reference,
+          nombre_completo: detail.student_name,
+          grado: detail.student_grade,
+          id_referencia: detail.student_reference,
         },
-        concept: charge.concept_name,
+        concept: detail.concept_name,
       });
     } catch (error: any) {
       await client.query("ROLLBACK").catch(() => undefined);
       if (error instanceof CashClosedError) {
         return res.status(error.status).json({ message: error.message, code: error.code });
       }
+      if (error instanceof CashPaymentError) return res.status(error.status).json({ message: error.message });
       if (error?.code === "23505") {
         const concurrentPayment = await findExistingManualPayment();
         if (concurrentPayment.rows.length) {

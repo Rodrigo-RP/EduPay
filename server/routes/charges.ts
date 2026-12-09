@@ -20,6 +20,7 @@ import { applyMonthlySurcharges } from "../lib/surcharge-accrual";
 import { chargeBalance } from "../../shared/charge-balance";
 import { OPEN_BALANCES_SQL, OVERDUE_SQL, portfolioTotalsSql } from "../lib/portfolio";
 import { CashClosedError, assertCashDayOpen } from "../lib/cash-closure";
+import { CashPaymentError, METODOS_PAGO_MANUAL, registrarCobroEfectivo, type MetodoPagoManual } from "../lib/cash-payment";
 import {
   billingPeriodForConcept,
   DueDateResolutionError,
@@ -575,17 +576,24 @@ export function registerChargesRoutes(app: Express): void {
   });
 
   // ── ADR-002: Pago manual admin de un cargo / cuota de plan ───────────────
+  // Cobra el saldo completo del cargo. Es una captura de dinero: exige PAYMENTS.PROCESS, igual que Caja.
   app.post("/api/admin/charges/:chargeId/pagar-manual", authenticateToken, async (req: any, res) => {
     try {
-      const role = req.user?.role;
-      if (!hasPermissionForUser((req as any).user, MODULES.CHARGES, ACTIONS.UPDATE)) {
-        return res.status(403).json({ message: "Sin permisos para modificar cargos" });
+      if (!hasPermissionForUser((req as any).user, MODULES.PAYMENTS, ACTIONS.PROCESS)) {
+        return res.status(403).json({ message: "Sin permisos para registrar pagos" });
       }
       const tenantId = req.user?.tenant_id;
       const userId   = req.user?.id;
       const campusId = req.user?.campus_id;
-      const chargeId = parseInt(req.params.chargeId);
-      const { metodo = "efectivo", observaciones } = req.body;
+      const chargeId = Number(req.params.chargeId);
+      if (!Number.isSafeInteger(chargeId) || chargeId <= 0) {
+        return res.status(400).json({ message: "Cargo inválido" });
+      }
+      const metodo = req.body?.metodo ?? "efectivo";
+      if (typeof metodo !== "string" || !(METODOS_PAGO_MANUAL as readonly string[]).includes(metodo)) {
+        return res.status(400).json({ message: `Método de pago inválido; usa uno de: ${METODOS_PAGO_MANUAL.join(", ")}` });
+      }
+      const observaciones = typeof req.body?.observaciones === "string" ? req.body.observaciones.slice(0, 2000) : undefined;
 
       const client = await pool.connect();
       let paymentId: number;
@@ -594,74 +602,12 @@ export function registerChargesRoutes(app: Express): void {
         await client.query("BEGIN");
         // No se registran cobros después del corte de caja del día (mismo candado que cerrar-dia).
         await assertCashDayOpen(client, Number(tenantId), Number(campusId));
-
-        // El cargo y su saldo se leen bajo el mismo lock que protege la escritura.
-        // Así dos pagos manuales concurrentes no pueden cobrar el mismo saldo.
-        const chargeRes = await client.query(
-          `SELECT c.id, c.monto_base_centavos, c.beca_aplicada, c.recargo_aplicado_centavos,
-                  c.estado, c.student_id, c.plan_id
-             FROM charges c
-             JOIN students s ON s.id = c.student_id
-            WHERE c.id = $1
-              AND c.tenant_id = $2
-              AND s.campus_id = $3
-            FOR UPDATE OF c`,
-          [chargeId, tenantId, campusId]
-        );
-        if ((chargeRes.rows as any[]).length === 0) {
-          await client.query("ROLLBACK");
-          return res.status(403).json({ message: "Acceso denegado: cargo no encontrado o no pertenece a este campus" });
-        }
-        const charge = (chargeRes.rows as any[])[0];
-
-        if (charge.estado === "pagado") {
-          await client.query("ROLLBACK");
-          return res.status(409).json({ message: "El cargo ya está pagado" });
-        }
-        if (charge.estado === "cancelado") {
-          await client.query("ROLLBACK");
-          return res.status(422).json({ message: "No se puede pagar un cargo cancelado" });
-        }
-        if (charge.estado === "reestructurado") {
-          await client.query("ROLLBACK");
-          return res.status(422).json({ message: "No se puede pagar un cargo reestructurado en un convenio; se cobran sus cuotas" });
-        }
-
-        const saldoRes = await client.query(
-          `SELECT COALESCE(SUM(pa.amount_centavos), 0) AS aplicado
-             FROM payment_applications pa
-            WHERE pa.charge_id = $1`,
-          [chargeId]
-        );
-        const aplicado = Number((saldoRes.rows as any[])[0].aplicado);
-        // Mismo saldo que la tarjeta: monto menos beca, más recargo, menos lo ya aplicado.
-        saldo = chargeBalance({ ...charge, ya_pagado: aplicado }).pendiente_centavos;
-
-        if (saldo <= 0) {
-          await client.query("ROLLBACK");
-          return res.status(409).json({ message: "El cargo ya tiene saldo cero" });
-        }
-
-        const payRow = await client.query(
-          `INSERT INTO payments (tenant_id, charge_id, metodo, monto_centavos, fecha_pago, estado)
-           VALUES ($1, $2, $3, $4, ${SCHOOL_TODAY_SQL}, 'exitoso') RETURNING id`,
-          [tenantId, chargeId, metodo, saldo]
-        );
-        paymentId = (payRow.rows as any[])[0].id;
-
-        await client.query(
-          `INSERT INTO payment_applications (payment_id, charge_id, amount_centavos, applied_at)
-           VALUES ($1, $2, $3, NOW())`,
-          [paymentId, chargeId, saldo]
-        );
-
-        await client.query(
-          `UPDATE charges
-              SET estado = 'pagado', updated_at = NOW()
-            WHERE id = $1 AND tenant_id = $2`,
-          [chargeId, tenantId]
-        );
-
+        const cobro = await registrarCobroEfectivo(client, {
+          tenantId: Number(tenantId), campusId: Number(campusId), chargeId,
+          modo: "saldo_completo", metodo: metodo as MetodoPagoManual, referencia: null,
+        });
+        paymentId = cobro.paymentId;
+        saldo = cobro.montoCobradoCentavos;
         await client.query("COMMIT");
       } catch (err) {
         await client.query("ROLLBACK");
@@ -705,6 +651,7 @@ export function registerChargesRoutes(app: Express): void {
       if (error instanceof CashClosedError) {
         return res.status(error.status).json({ message: error.message, code: error.code });
       }
+      if (error instanceof CashPaymentError) return res.status(error.status).json({ message: error.message });
       res.status(500).json({ message: "Error interno del servidor" });
     }
   });

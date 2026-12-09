@@ -1,0 +1,1 @@
+ALTER TABLE "guardians" ADD COLUMN "celular_dashboard" varchar(20);

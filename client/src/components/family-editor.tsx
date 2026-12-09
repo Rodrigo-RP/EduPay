@@ -46,6 +46,13 @@ export function FamilyEditor({ family, onSaved, onClose }: {
   })) || [blankTutor()]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const resolverCelular = async (index: number, guardianId: number, accion: "usar_dashboard" | "mantener_edupay") => {
+    setError("");
+    try {
+      const res = await writeFamily(`/api/admin/families/guardians/${guardianId}/celular-dashboard`, "POST", { accion });
+      setTutores(list => list.map((x, i) => i === index ? { ...x, celular: res?.celular ?? x.celular, celular_dashboard: null } : x));
+    } catch (e: any) { setError(e?.message || "No se pudo resolver el celular"); }
+  };
   const principalIndex = family
     ? Math.max(0, tutores.findIndex(t => t.guardian_id === family.guardian_id_principal))
     : 0;
@@ -57,7 +64,7 @@ export function FamilyEditor({ family, onSaved, onClose }: {
       const payload: any = {
         nombre, tutores: tutores.map((t, index) => ({
           // Un tutor del Dashboard no manda sus datos personales: allá se editan y el servidor además los ignora.
-          ...Object.fromEntries(Object.entries(t).filter(([k]) => !(t.dashboard_vinculado && (DASHBOARD_MANAGED_GUARDIAN_FIELDS as readonly string[]).includes(k)))),
+          ...Object.fromEntries(Object.entries(t).filter(([k]) => k !== "celular_dashboard" && !(t.dashboard_vinculado && (DASHBOARD_MANAGED_GUARDIAN_FIELDS as readonly string[]).includes(k)))),
           es_responsable_pago: family ? Boolean(t.es_responsable_pago) : index === 0,
           porcentaje_responsabilidad: family ? t.porcentaje_responsabilidad : index === 0 ? 100 : 0,
         })),
@@ -88,6 +95,13 @@ export function FamilyEditor({ family, onSaved, onClose }: {
         {tutores.map((tutor, index) => <fieldset key={tutor.guardian_id || index} className="border rounded-lg p-4 space-y-3">
           <legend className="font-semibold">Tutor {index + 1}{index === principalIndex ? " · responsable principal" : ""}</legend>
           {tutor.dashboard_vinculado && <p className="text-sm text-slate-600">Datos personales del Dashboard: se editan allá y se actualizan aquí en la siguiente sincronización.</p>}
+          {tutor.guardian_id && tutor.celular_dashboard && <div role="status" className="border rounded p-3 bg-amber-50 text-sm space-y-2">
+            <p>El Dashboard trae otro celular para este tutor: <strong>{tutor.celular_dashboard}</strong> (EduPay tiene: <strong>{tutor.celular || "sin dato"}</strong>). ¿Cuál prefiere mantener?</p>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => resolverCelular(index, Number(tutor.guardian_id), "mantener_edupay")}>Mantener el de EduPay</Button>
+              <Button type="button" onClick={() => resolverCelular(index, Number(tutor.guardian_id), "usar_dashboard")}>Usar el del Dashboard</Button>
+            </div>
+          </div>}
           <Label htmlFor={`family-tutor-${index}-tipo`}>Tipo de tutor</Label>
           <select id={`family-tutor-${index}-tipo`} value={tutor.tipo_guardian} className="block border rounded p-2 w-full"
             disabled={Boolean(tutor.dashboard_vinculado)}

@@ -29,7 +29,8 @@ Ejemplo de un elemento de `tutores` (datos ficticios):
 
 ## Qué cambia para el Dashboard (importante)
 
-El Dashboard pasa a ser la **única fuente** de los datos personales del tutor. En cada sincronización, EduPay reemplaza su valor por el del Dashboard para: nombre, apellidos, correo, teléfono, teléfono de casa, CURP y tipo de tutor. En EduPay esos campos aparecen bloqueados y ya no se editan allá.
+El Dashboard pasa a ser la **única fuente** de los datos personales del tutor. En cada sincronización, EduPay reemplaza su valor por el del Dashboard para: nombre, apellidos, correo, CURP y tipo de tutor. En EduPay esos campos aparecen bloqueados y ya no se editan allá.
+- **Teléfonos (`telefono`, `telefonoCasa`):** el Dashboard solo los usa para llenar un teléfono vacío en EduPay. Si EduPay ya tiene un número distinto, se conserva el de EduPay y se reporta el conflicto (`telefonoTutorDistinto`) para que la escuela decida cuál prefiere. Si el Dashboard no trae teléfono, EduPay puede registrar uno propio para mantener la comunicación.
 
 - Un dato **vacío o ausente** en el Dashboard **no borra** el de EduPay.
 - Un dato distinto y no vacío **sí reemplaza** el de EduPay. Por eso conviene que los datos del Dashboard estén correctos antes de la primera sincronización con escritura.
@@ -51,7 +52,7 @@ La CURP es un dato personal. No la escriban en registros (logs), mensajes de err
 1. Desplieguen la función con los dos campos.
 2. EduPay corre el simulacro (sin escribir nada) y comparte con ustedes el reporte, que incluye:
    - `guardiansToUpdate`: cuántos tutores cambiarían.
-   - Advertencias: `curpTutorInvalidaEnPuente`, `tipoTutorInvalidoEnPuente`, `curpTutorEnUsoPorOtro` y `correoTutorEnUsoPorOtro`.
+   - Advertencias: `curpTutorInvalidaEnPuente`, `tipoTutorInvalidoEnPuente`, `curpTutorEnUsoPorOtro`, `correoTutorEnUsoPorOtro` y `telefonoTutorDistinto`.
 3. Un número alto de `curpTutorInvalidaEnPuente` o `tipoTutorInvalidoEnPuente` indica un problema de formato en el origen. Un número alto de `guardiansToUpdate` es esperable la primera vez.
 4. Solo después de revisar el simulacro con la escuela se aplica la sincronización con escritura (es una decisión de EduPay, no de ustedes).
 

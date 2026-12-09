@@ -135,6 +135,8 @@ export interface LocalGuardianData {
   apellidoMaterno: string | null;
   curp: string | null;
   celular: string | null;
+  /** Celular distinto que trajo el Dashboard en una sincronización anterior y que la escuela aún no resuelve. */
+  celularDashboard?: string | null;
   telefonoCasa: string | null;
 }
 
@@ -257,7 +259,7 @@ export interface GuardianUpdate {
   guardianId: number;
   uid: string;
   fields: Partial<{ nombres: string; apellido_paterno: string; apellido_materno: string; nombre_completo: string; curp: string;
-    celular: string; telefono_casa_oficina: string; email: string; tipo_guardian: string }>;
+    celular: string; celular_dashboard: string | null; telefono_casa_oficina: string; email: string; tipo_guardian: string }>;
 }
 
 export interface NewFamily {
@@ -324,6 +326,8 @@ export type WarningKey =
   | "datoPersonalDistinto"
   /** Persona del personal (usuario de EduPay) que el Dashboard también lista como padre: se le crea el tutor y se completa su identidad. Informativo. */
   | "tutorEsUsuarioDelSistema"
+  /** El Dashboard trae un teléfono distinto al que EduPay ya tiene: se conserva el de EduPay y alguien decide cuál prefiere mantener. */
+  | "telefonoTutorDistinto"
   /** CURP o tipo de tutor con formato inválido en el puente: se ignora y se cuenta. */
   | "curpTutorInvalidaEnPuente"
   | "tipoTutorInvalidoEnPuente"
@@ -372,7 +376,7 @@ const emptyWarnings = (): Record<WarningKey, number> => ({
   vinculosLocalesAusentesEnPuente: 0, alumnosLocalesAusentesEnPuente: 0, correoDeTutorCambio: 0, alumnosNuevosEnBaja: 0,
   telefonoOmitidoPorLargo: 0, personalLocalAusenteEnPuente: 0, superadminEnBajaEnDashboard: 0,
   curpInvalidaEnPuente: 0, fechaNacimientoInvalidaEnPuente: 0, correoInstitucionalInvalidoEnPuente: 0, datoPersonalDistinto: 0, tutorEsUsuarioDelSistema: 0,
-  curpTutorInvalidaEnPuente: 0, tipoTutorInvalidoEnPuente: 0, curpTutorEnUsoPorOtro: 0, correoTutorEnUsoPorOtro: 0,
+  telefonoTutorDistinto: 0, curpTutorInvalidaEnPuente: 0, tipoTutorInvalidoEnPuente: 0, curpTutorEnUsoPorOtro: 0, correoTutorEnUsoPorOtro: 0,
 });
 
 /** CURP con formato oficial, en mayúsculas; null si viene vacía o inválida (`invalid` distingue ambas). */
@@ -615,7 +619,7 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
     });
   }
 
-  // 6b. Tutores ya enlazados: el Dashboard MANDA sobre nombre, CURP, correo, teléfonos y tipo. Solo se aplica un valor del
+  // 6b. Tutores ya enlazados: el Dashboard MANDA sobre nombre, CURP, correo y tipo (los teléfonos solo se llenan si están vacíos). Solo se aplica un valor del
   //     Dashboard que no esté vacío y sea distinto (un dato ausente en el Dashboard no borra el de EduPay). Si la CURP o el
   //     correo ya los tiene otro tutor de EduPay, ese dato no se aplica y se cuenta. Los datos que el Dashboard no tiene
   //     (RFC, domicilio, contacto de emergencia) nunca se tocan.
@@ -648,12 +652,24 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
       if (owner !== undefined && owner !== linked.guardianId) warnings.correoTutorEnUsoPorOtro++;
       else fields.email = email.value;
     }
-    const celular = orNull(t.telefono);
-    if (celular && celular.length > PHONE_MAX_LENGTH) warnings.telefonoOmitidoPorLargo++;
-    else if (celular && phoneDigits(celular) !== phoneDigits(cur.celular)) fields.celular = celular;
-    const casa = orNull(t.telefonoCasa);
-    if (casa && casa.length > PHONE_MAX_LENGTH) warnings.telefonoOmitidoPorLargo++;
-    else if (casa && phoneDigits(casa) !== phoneDigits(cur.telefonoCasa)) fields.telefono_casa_oficina = casa;
+    // Teléfonos: el Dashboard solo llena uno vacío de EduPay. Si EduPay ya tiene otro número, se conserva y se cuenta,
+    // para que la escuela decida cuál prefiere mantener (decisión de Karla, 9-dic-2026).
+    const phoneRule = (incoming: string | null | undefined, currentValue: string | null, key: "celular" | "telefono_casa_oficina") => {
+      const v = orNull(incoming);
+      if (!v) return;
+      if (v.length > PHONE_MAX_LENGTH) { warnings.telefonoOmitidoPorLargo++; return; }
+      if (!phoneDigits(currentValue)) fields[key] = v;
+      else if (phoneDigits(v) !== phoneDigits(currentValue)) warnings.telefonoTutorDistinto++;
+    };
+    phoneRule(t.telefono, cur.celular, "celular");
+    // Si el celular del Dashboard difiere del de EduPay se guarda aparte para que la escuela elija; si ya coincide, se limpia.
+    const celDash = orNull(t.telefono);
+    if (celDash && celDash.length <= PHONE_MAX_LENGTH && phoneDigits(cur.celular)) {
+      if (phoneDigits(celDash) !== phoneDigits(cur.celular)) {
+        if (phoneDigits(cur.celularDashboard) !== phoneDigits(celDash)) fields.celular_dashboard = celDash;
+      } else if (cur.celularDashboard) fields.celular_dashboard = null;
+    }
+    phoneRule(t.telefonoCasa, cur.telefonoCasa, "telefono_casa_oficina");
     const tipo = readTipoTutor(t.tipoTutor);
     if (tipo.invalid) warnings.tipoTutorInvalidoEnPuente++;
     if (tipo.value && tipo.value !== cur.tipoGuardian) fields.tipo_guardian = tipo.value;

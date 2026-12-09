@@ -318,10 +318,7 @@ export async function manageFamily(
         const principal = beforeTutors.find(g => g.id === family.guardian_id_principal)
           || (beforeTutors.length === 1 ? beforeTutors[0] : null);
         const updatedPrincipal = input.tutores.find((t: any) => Number(t.guardian_id) === principal?.id);
-        // El celular de un tutor del Dashboard se corrige allá: no se exige aquí para poder guardar sus datos complementarios.
-        if (!(principal && managedIds.has(principal.id))) {
-          requirePrincipalMobile(updatedPrincipal?.celular !== undefined ? updatedPrincipal : principal);
-        }
+        requirePrincipalMobile(updatedPrincipal?.celular !== undefined ? updatedPrincipal : principal);
       }
     }
     if (operation !== "status") await rejectDuplicateTutors(client, input.tutores, actor);

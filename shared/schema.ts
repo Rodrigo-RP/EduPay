@@ -209,6 +209,8 @@ export const guardians = pgTable("guardians", {
   
   // Teléfonos (columnas 6-7 Excel)
   celular: varchar("celular", { length: 20 }),
+  // Celular que trae el Dashboard cuando difiere del de EduPay; la escuela decide cuál conservar.
+  celular_dashboard: varchar("celular_dashboard", { length: 20 }),
   telefono_casa_oficina: varchar("telefono_casa_oficina", { length: 20 }),
   
   // Campos para compatibilidad con sistema existente

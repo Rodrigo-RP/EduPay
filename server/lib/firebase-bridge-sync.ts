@@ -46,7 +46,7 @@ export async function loadLocalState(db: Queryable, tenantId: number): Promise<L
          FROM firebase_students fs JOIN students s ON s.id = fs.student_id
         WHERE fs.tenant_id = $1`, [tenantId]),
     db.query(
-      `SELECT ei.subject, g.id, g.email, g.tipo_guardian, g.nombres, g.apellido_paterno, g.apellido_materno, g.curp, g.celular, g.telefono_casa_oficina
+      `SELECT ei.subject, g.id, g.email, g.tipo_guardian, g.nombres, g.apellido_paterno, g.apellido_materno, g.curp, g.celular, g.celular_dashboard, g.telefono_casa_oficina
          FROM external_identities ei JOIN guardians g ON g.id = ei.guardian_id
         WHERE ei.tenant_id = $1 AND ei.provider = 'firebase' AND ei.guardian_id IS NOT NULL`, [tenantId]),
     db.query(
@@ -97,7 +97,7 @@ export async function loadLocalState(db: Queryable, tenantId: number): Promise<L
       guardianId: Number(r.id), email: r.email ?? null,
       current: {
         tipoGuardian: r.tipo_guardian ?? null, nombres: r.nombres ?? null, apellidoPaterno: r.apellido_paterno ?? null,
-        apellidoMaterno: r.apellido_materno ?? null, curp: r.curp ?? null, celular: r.celular ?? null, telefonoCasa: r.telefono_casa_oficina ?? null,
+        apellidoMaterno: r.apellido_materno ?? null, curp: r.curp ?? null, celular: r.celular ?? null, celularDashboard: r.celular_dashboard ?? null, telefonoCasa: r.telefono_casa_oficina ?? null,
       },
     }])),
     guardianCurpOwners: curpOwners,
@@ -116,7 +116,7 @@ export async function loadLocalState(db: Queryable, tenantId: number): Promise<L
   };
 }
 
-const GUARDIAN_UPDATABLE = new Set(["nombres", "apellido_paterno", "apellido_materno", "nombre_completo", "curp", "celular", "telefono_casa_oficina", "email", "tipo_guardian"]);
+const GUARDIAN_UPDATABLE = new Set(["nombres", "apellido_paterno", "apellido_materno", "nombre_completo", "curp", "celular", "celular_dashboard", "telefono_casa_oficina", "email", "tipo_guardian"]);
 const UPDATABLE = new Set(["nivel_escolar", "grado", "grupo", "turno", "campus_id", "status", "curp", "fecha_nacimiento", "correo_institucional"]);
 
 async function executePlan(client: Queryable, plan: SyncPlan, local: LocalState): Promise<void> {

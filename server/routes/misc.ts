@@ -1427,7 +1427,7 @@ export function registerMiscRoutes(app: Express): void {
           const guardians = await pool.query(
             `SELECT DISTINCT g.id, g.tipo_guardian, g.nombres, g.apellido_paterno,
                     g.apellido_materno, g.nombre_completo, g.email,
-                    g.correo_institucional_familiar, g.curp, g.rfc, g.celular,
+                    g.correo_institucional_familiar, g.curp, g.rfc, g.celular, g.celular_dashboard,
                     g.telefono_casa_oficina, g.calle,
                     g.numero_exterior, g.numero_interior, g.colonia,
                     g.codigo_postal, g.municipio, g.estado,

@@ -143,7 +143,7 @@ function normalizeCompleteSurchargePayload(
       concepto_id: conceptId,
       dias_gracia: graceDays,
       tipo,
-      // Drizzle maps PostgreSQL numeric to string; preserve that contract.
+
       porcentaje: tipo === "porcentaje" ? percentage.toFixed(2) : null,
       monto_fijo_centavos: tipo === "fijo" ? fixedCents : null,
       reglas_progresivas: progressiveTiers ? JSON.stringify(progressiveTiers) : null,

@@ -2142,6 +2142,38 @@ export function registerAdminRoutes(app: Express): void {
   });
 
   /**
+   * POST /api/admin/families/guardians/:guardianId/celular-dashboard
+   * Resuelve el conflicto de celular entre EduPay y el Dashboard: la escuela elige cuál conservar.
+   * accion: "usar_dashboard" reemplaza el celular de EduPay; "mantener_edupay" descarta el del Dashboard.
+   */
+  app.post("/api/admin/families/guardians/:guardianId/celular-dashboard", authenticateToken, async (req: any, res) => {
+    const administrativeRoles = ["super_admin", "administrador_general", "administrador_campus"];
+    if (
+      !hasPermissionForUser(req.user, MODULES.FAMILIES, ACTIONS.UPDATE) ||
+      !administrativeRoles.includes(req.user?.role)
+    ) {
+      return res.status(403).json({ message: "Sin permisos para editar familias" });
+    }
+    const guardianId = Number(req.params.guardianId);
+    const accion = req.body?.accion;
+    if (!Number.isSafeInteger(guardianId) || guardianId <= 0 || !["usar_dashboard", "mantener_edupay"].includes(accion)) {
+      return res.status(400).json({ message: "Datos invalidos" });
+    }
+    const tenantId = Number(req.user?.tenant_id);
+    const campusId = Number(req.user?.campus_id);
+    try {
+      const sql = accion === "usar_dashboard"
+        ? "UPDATE guardians SET celular = celular_dashboard, celular_dashboard = NULL, updated_at = now() WHERE id = $1 AND tenant_id = $2 AND campus_id = $3 AND celular_dashboard IS NOT NULL RETURNING id, celular"
+        : "UPDATE guardians SET celular_dashboard = NULL, updated_at = now() WHERE id = $1 AND tenant_id = $2 AND campus_id = $3 AND celular_dashboard IS NOT NULL RETURNING id, celular";
+      const r = await pool.query(sql, [guardianId, tenantId, campusId]);
+      if (!r.rows.length) return res.status(404).json({ message: "No hay un celular del Dashboard pendiente para este tutor" });
+      return res.json({ guardian_id: guardianId, celular: r.rows[0].celular });
+    } catch {
+      return res.status(500).json({ message: "No se pudo resolver el celular" });
+    }
+  });
+
+  /**
    * PATCH /api/admin/families/:familyId/status
    * Archivado lógico o reactivación. Archivar invalida sesiones y magic links
    * únicamente de tutores que ya no conservan otra familia activa.

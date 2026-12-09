@@ -167,8 +167,9 @@ export function registerUserRoutes(app: Express): void {
       }
 
       const { nombre_completo, email, telefono, foto_url } = req.body;
-      // Un tutor enlazado al Dashboard no cambia desde EduPay los datos que el Dashboard maneja (nombre, correo, teléfono).
-      if (nombre_completo !== undefined || email !== undefined || telefono !== undefined) {
+      // Un tutor enlazado al Dashboard no cambia desde EduPay los datos que el Dashboard maneja (nombre y correo).
+      // El teléfono sí: el Dashboard solo lo llena si está vacío y, si difiere, se conserva el de EduPay.
+      if (nombre_completo !== undefined || email !== undefined) {
         const managed = await pool.query(
           `SELECT 1 FROM external_identities WHERE tenant_id = $1 AND provider = 'firebase' AND guardian_id = $2 LIMIT 1`,
           [tenantId, guardianId],

@@ -99,6 +99,13 @@
       "when": 1796310356024,
       "tag": "0013_identidad_usuario_y_tutor",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796830430543,
+      "tag": "0014_celular_dashboard_tutor",
+      "breakpoints": true
     }
   ]
 }

@@ -66,11 +66,23 @@ describe("Tutores del Dashboard: el Dashboard manda sobre sus datos", () => {
     expect(plan.guardianUpdates).toEqual([]);
   });
 
-  it("TD-05: el mismo teléfono con o sin +52 no cuenta como cambio; uno distinto sí", () => {
+  it("TD-05: los teléfonos del Dashboard solo llenan los vacíos; si EduPay ya tiene otro se conserva y se avisa", () => {
+    // Mismo número con o sin +52: no es cambio ni conflicto.
     const igual = planFirebaseSync(payload([tutor("t1", { telefono: "4421234567" })]), enlazado(current({ celular: "+524421234567" })));
     expect(igual.guardianUpdates).toEqual([]);
-    const distinto = planFirebaseSync(payload([tutor("t1", { telefono: "4425550000", telefonoCasa: "4426660000" })]), enlazado(current()));
-    expect(distinto.guardianUpdates[0].fields).toMatchObject({ celular: "4425550000", telefono_casa_oficina: "4426660000" });
+    expect(igual.report.warnings.telefonoTutorDistinto).toBe(0);
+    // EduPay ya tiene un celular distinto: el celular de EduPay no se toca; el del Dashboard se guarda aparte y se cuenta para que la escuela decida.
+    const conflicto = planFirebaseSync(payload([tutor("t1", { telefono: "4425550000" })]), enlazado(current()));
+    expect(conflicto.guardianUpdates[0].fields).not.toHaveProperty("celular");
+    expect(conflicto.guardianUpdates[0].fields).toHaveProperty("celular_dashboard");
+    expect(conflicto.report.warnings.telefonoTutorDistinto).toBe(1);
+    // EduPay no tiene teléfono: el del Dashboard lo llena (celular y teléfono de casa).
+    const vacio = planFirebaseSync(
+      payload([tutor("t1", { telefono: "4425550000", telefonoCasa: "4426660000" })]),
+      enlazado(current({ celular: null, telefonoCasa: null })),
+    );
+    expect(vacio.guardianUpdates[0].fields).toMatchObject({ celular: "4425550000", telefono_casa_oficina: "4426660000" });
+    expect(vacio.report.warnings.telefonoTutorDistinto).toBe(0);
   });
 
   it("TD-06: el correo distinto se aplica; si ya es de otro tutor no se aplica y se cuenta", () => {
@@ -128,21 +140,24 @@ describe("Tutores del Dashboard: bloqueo de campos (texto del código)", () => {
   const read = (p: string) => readFileSync(resolve(__dirname, "../..", p), "utf8");
 
   it("TD-11: la lista compartida cubre los datos del Dashboard y no incluye los complementarios", () => {
-    for (const k of ["nombres", "apellido_paterno", "apellido_materno", "curp", "correo_institucional_familiar", "celular", "telefono_casa_oficina", "tipo_guardian"]) {
+    for (const k of ["nombres", "apellido_paterno", "apellido_materno", "curp", "correo_institucional_familiar", "tipo_guardian"]) {
       expect(isDashboardManagedGuardianField(k), k).toBe(true);
     }
-    for (const k of ["rfc", "calle", "numero_exterior", "numero_interior", "colonia", "codigo_postal", "municipio", "estado",
+    // Los teléfonos quedan editables en EduPay: si el Dashboard no trae número, EduPay registra uno.
+    for (const k of ["celular", "telefono_casa_oficina", "rfc", "calle", "numero_exterior", "numero_interior", "colonia", "codigo_postal", "municipio", "estado",
       "contacto_emergencia_nombre", "contacto_emergencia_telefono", "contacto_emergencia_relacion"]) {
       expect(isDashboardManagedGuardianField(k), k).toBe(false);
     }
     expect(DASHBOARD_MANAGED_GUARDIAN_FIELDS.length).toBeGreaterThan(0);
   });
 
-  it("TD-12: el servidor de familias descarta esos campos para tutores del Dashboard y no exige su celular", () => {
+  it("TD-12: el servidor de familias descarta esos campos para tutores del Dashboard y sigue exigiendo el celular del principal", () => {
     const src = read("server/lib/family-service.ts");
     expect(src).toContain("dashboardManagedGuardianIds(");
     expect(src).toContain("normalizedTutor(t, managedIds.has(Number(t?.guardian_id)))");
-    expect(src).toMatch(/if \(!\(principal && managedIds\.has\(principal\.id\)\)\)\s*\{\s*requirePrincipalMobile/);
+    // El celular ya no lo bloquea el Dashboard: si no trae número, EduPay debe poder registrar uno.
+    expect(src).not.toMatch(/managedIds\.has\(principal\.id\)/);
+    expect(src).toContain("requirePrincipalMobile(updatedPrincipal?.celular !== undefined ? updatedPrincipal : principal)");
     expect(src).toContain("provider = 'firebase' AND guardian_id = ANY");
   });
 
@@ -153,15 +168,40 @@ describe("Tutores del Dashboard: bloqueo de campos (texto del código)", () => {
     expect(ui).toContain("disabled={Boolean(tutor.dashboard_vinculado)}");
   });
 
-  it("TD-14: el perfil propio del tutor del Dashboard rechaza cambiar nombre, correo y teléfono", () => {
+  it("TD-14: el perfil propio del tutor del Dashboard rechaza cambiar nombre y correo, pero no el teléfono", () => {
     const src = read("server/routes/users.ts");
     const bloque = src.slice(src.indexOf('app.put("/api/guardian/profile"'));
-    expect(bloque.slice(0, bloque.indexOf("Q-52"))).toContain("se editan desde el Dashboard");
+    const perfil = bloque.slice(0, bloque.indexOf("Q-52"));
+    expect(perfil).toContain("se editan desde el Dashboard");
+    expect(perfil).toContain("if (nombre_completo !== undefined || email !== undefined) {");
+    expect(perfil).not.toMatch(/telefono !== undefined\) \{\s*const managed/);
   });
 
   it("TD-15: la aplicación del plan solo escribe columnas de una lista cerrada y con valores parametrizados", () => {
     const src = read("server/lib/firebase-bridge-sync.ts");
     expect(src).toContain("GUARDIAN_UPDATABLE");
     expect(src).toMatch(/UPDATE guardians SET \$\{sets\.join\(", "\)\}, updated_at = now\(\) WHERE id = \$\$\{keys\.length \+ 1\} AND tenant_id = \$\$\{keys\.length \+ 2\}/);
+  });
+
+  it("TD-16: el celular distinto del Dashboard se guarda aparte; no se repite si ya está guardado y se limpia al coincidir", () => {
+    const nuevo = planFirebaseSync(payload([tutor("t1", { telefono: "4425550000" })]), enlazado(current()));
+    expect(nuevo.guardianUpdates[0].fields).toEqual({ celular_dashboard: "4425550000" });
+    expect(nuevo.report.warnings.telefonoTutorDistinto).toBe(1);
+    const repetido = planFirebaseSync(payload([tutor("t1", { telefono: "4425550000" })]), enlazado(current({ celularDashboard: "+524425550000" })));
+    expect(repetido.guardianUpdates).toEqual([]);
+    const coincide = planFirebaseSync(payload([tutor("t1", { telefono: "4421234567" })]), enlazado(current({ celularDashboard: "4425550000" })));
+    expect(coincide.guardianUpdates[0].fields).toEqual({ celular_dashboard: null });
+    // EduPay sin celular: el del Dashboard lo llena y no queda nada pendiente.
+    const vacio = planFirebaseSync(payload([tutor("t1", { telefono: "4425550000" })]), enlazado(current({ celular: null })));
+    expect(vacio.guardianUpdates[0].fields).toEqual({ celular: "4425550000" });
+  });
+
+  it("TD-17: el endpoint que resuelve el celular filtra por escuela y campus, valida la acción y exige permiso de familias", () => {
+    const src = read("server/routes/admin.ts");
+    const bloque = src.slice(src.indexOf("/celular-dashboard\""));
+    const ruta = bloque.slice(0, bloque.indexOf("PATCH /api/admin/families/:familyId/status"));
+    expect(ruta).toContain("hasPermissionForUser(req.user, MODULES.FAMILIES, ACTIONS.UPDATE)");
+    expect(ruta).toContain("[\"usar_dashboard\", \"mantener_edupay\"].includes(accion)");
+    expect(ruta.split("WHERE id = $1 AND tenant_id = $2 AND campus_id = $3").length - 1).toBe(2);
   });
 });

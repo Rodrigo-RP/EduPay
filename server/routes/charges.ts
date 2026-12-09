@@ -1,3 +1,4 @@
+import { cicloEscolarActual } from "../lib/cifras";
 import { SCHOOL_TODAY_SQL, schoolDate } from "@shared/school-date";
 import type { Express } from "express";
 import { pesosToCentavos } from "../lib/financial-input";
@@ -288,7 +289,7 @@ export function registerChargesRoutes(app: Express): void {
             student_id: student.id,
             concept_id: concept.id,
             tenant_id: monthlyUser?.tenant_id ?? (student as any).tenant_id,
-            ciclo_escolar: ciclo_escolar || schoolDate().slice(0, 4),
+            ciclo_escolar: ciclo_escolar || cicloEscolarActual(),
             fecha_emision: fechaEmision,
             fecha_vencimiento: dueDates.get(concept.id)!,
             monto_base_centavos: concept.monto_centavos || 450000,
@@ -376,7 +377,7 @@ export function registerChargesRoutes(app: Express): void {
         student_id: parseInt(student_id),
         concept_id: conceptId,
         tenant_id: extraUser?.tenant_id,
-        ciclo_escolar: schoolDate().slice(0, 4),
+        ciclo_escolar: cicloEscolarActual(),
         fecha_emision: today,
         fecha_vencimiento,
         monto_base_centavos: pesosToCentavos(monto),

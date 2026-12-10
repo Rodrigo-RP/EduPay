@@ -1,3 +1,41 @@
+/**
+ * campus-payment.ts — Stripe Connect Express onboarding para campus
+ *
+ * Exports:
+ *   registerStripeWebhookRoute(app, stripe?)  — solo el webhook; sin auth; debe
+ *                                               registrarse ANTES de sanitizeInput
+ *   registerCampusPaymentRoutes(app, stripe?) — tres endpoints admin (después de middleware)
+ *
+ * Endpoints:
+ *   POST /api/webhooks/stripe                        — recibe eventos de Stripe (raw body)
+ *   POST /api/admin/campus-payment/conectar-stripe   — crea o reutiliza cuenta Express
+ *   POST /api/admin/campus-payment/refresh-link      — genera Account Link nuevo
+ *   GET  /api/admin/campus-payment/estado            — estado actual del campus
+ *
+ * Diseño:
+ *   • Webhook: sin auth; requiere STRIPE_WEBHOOK_SECRET (503 si no configurado);
+ *     verifica firma HMAC con stripe.webhooks.constructEvent usando el Buffer crudo.
+ *   • Guard admin: SETTINGS.CONFIGURE + checkCampusTenant.
+ *   • Idempotencia: Stripe idempotency key "campus-connect-{campusId}".
+ *   • Race condition: INSERT ON CONFLICT (campus_id) DO UPDATE SET stripe_account_id = EXCLUDED.stripe_account_id
+ *     WHERE campus_payment_config.stripe_account_id IS NULL + re-SELECT autoritativo.
+ *     (Si ya existe fila con cuenta activa, el WHERE no aplica y la fila ganadora no se toca.)
+ *   • Sync activa: /estado llama accounts.retrieve si stripe_account_id existe y
+ *     charges_enabled=false (fallback para webhooks perdidos).
+ *   • Protocolo §5: sin rutas condicionadas por NODE_ENV.
+ *   • Audit: fuera de transacción (ADR-001).
+ *
+ * Orden de registro en producción (routes.ts):
+ *   1. registerStripeWebhookRoute(app)    ← antes de sanitizeInput
+ *   2. app.use(secureCors, sanitizeInput, integrityCheck)
+ *   3. registerCampusPaymentRoutes(app)   ← después de sanitizeInput
+ *
+ * El body crudo (Buffer) llega porque server/index.ts registra express.raw()
+ * para /api/webhooks/stripe ANTES de express.json().
+ *
+ * API Stripe verificada con stripe@18.2.1 — version: 2025-05-28.basil (agosto 2026).
+ */
+
 import type { Express } from "express";
 import Stripe from "stripe";
 import { pool } from "../db";

@@ -56,7 +56,7 @@ Principios:
 | Variable | Obligatoria | Valor |
 |---|---|---|
 | `EDUPAY_NOTIFY_ENABLED` | sí, para encender | `true` |
-| `EDUPAY_NOTIFY_AUDIENCE` | sí | URL https exacta del endpoint, sin parámetros: `https://<URL-del-servicio>/api/internal/bridge/notify` |
+| `EDUPAY_NOTIFY_AUDIENCE` | sí | URL base https del servicio, sin ruta ni parámetros ni diagonal final: `https://<URL-del-servicio>` |
 | `EDUPAY_NOTIFY_ALLOWED_EMAILS` | sí | Cuentas de servicio autorizadas, separadas por coma (la de la suscripción push y la del Scheduler) |
 | `SYNC_STALE_MINUTES` | no | Minutos sin sincronizar para mostrar el aviso de datos desactualizados. 60 por defecto |
 | `SYNC_BLOCK_STALE_MINUTES` | no | Si se define, bloquea la generación masiva de cargos cuando la última sincronización exitosa es más vieja que esto o la última corrida fue abortada. Sin definir no bloquea |
@@ -64,8 +64,10 @@ Principios:
 Ninguna es secreto: no hay credenciales nuevas. Las variables del puente (URL de la función, cuenta para el ID token)
 ya existen para el Job `edupay-sync-puente`.
 
-La audiencia debe coincidir carácter por carácter con la audiencia configurada en la suscripción y en el Scheduler. Si
-el servicio se invoca por la URL `*.run.app`, usar esa misma en las tres partes.
+La audiencia es la URL base del servicio y debe coincidir carácter por carácter con la configurada en la suscripción y
+en el Scheduler. Se usa la URL base y no la del endpoint porque, con el servicio privado, Cloud Run valida primero el
+mismo token con la URL del servicio como audiencia; la aplicación vuelve a validarlo (audiencia, correo, firma).
+[NO VERIFICADO contra Cloud Run real: confirmar en la prueba del paso 5 del orden de puesta en marcha.]
 
 ## Indicador de frescura y bloqueo
 
@@ -79,55 +81,12 @@ el servicio se invoca por la URL `*.run.app`, usar esa misma en las tres partes.
 
 ## Pasos de Google Cloud (pendientes; cada uno es una acción en producción)
 
-Proyecto de EduPay: `edupay-514413`. El Dashboard vive en otro proyecto de Firebase: la publicación entre proyectos
-necesita que la cuenta de servicio del trigger del Dashboard tenga el rol `roles/pubsub.publisher` sobre el tema.
-[NO VERIFICADO: proyecto y cuenta de servicio del Dashboard.]
+Los comandos listos para pegar en Cloud Shell, con su verificación de solo lectura y su reversa, están en
+[SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md). Están preparados, no ejecutados. Cada
+bloque que escribe en producción requiere el "Autorizo..." de Karla y, donde aplica, un respaldo previo.
 
-1. Habilitar la API de Pub/Sub en `edupay-514413` (hoy no verificada).
-   `gcloud services enable pubsub.googleapis.com --project=edupay-514413`
-2. Crear el tema y un tema de mensajes muertos:
-   ```
-   gcloud pubsub topics create edupay-dashboard-cambios --project=edupay-514413
-   gcloud pubsub topics create edupay-dashboard-cambios-muertos --project=edupay-514413
-   ```
-3. Crear la cuenta de servicio que firma el token de la suscripción:
-   `gcloud iam service-accounts create edupay-notify-push --project=edupay-514413`
-   Darle `roles/run.invoker` sobre el servicio `edupay` solo si el servicio es privado (hoy lo es). Como la
-   verificación real la hace la aplicación (audiencia + correo), el rol de invocador es lo que deja llegar la petición a
-   Cloud Run; ambas capas deben pasar.
-4. Crear la suscripción push con token OIDC, reintentos con espera y dead-letter [NO VERIFICADO: nombres exactos de
-   banderas]:
-   ```
-   gcloud pubsub subscriptions create edupay-dashboard-push \
-     --project=edupay-514413 --topic=edupay-dashboard-cambios \
-     --push-endpoint=https://<URL-del-servicio>/api/internal/bridge/notify \
-     --push-auth-service-account=edupay-notify-push@edupay-514413.iam.gserviceaccount.com \
-     --push-auth-token-audience=https://<URL-del-servicio>/api/internal/bridge/notify \
-     --min-retry-delay=10s --max-retry-delay=600s \
-     --dead-letter-topic=edupay-dashboard-cambios-muertos --max-delivery-attempts=10 \
-     --ack-deadline=60
-   ```
-   El plazo de confirmación debe ser mayor que la espera del candado (20 s) más la corrida.
-   Para el dead-letter, el agente de servicio de Pub/Sub necesita permiso de publicar en el tema de muertos y de
-   suscribirse a la suscripción [NO VERIFICADO: roles exactos; la consola de Pub/Sub los ofrece al configurar].
-5. Respaldo con Cloud Scheduler cada 15 minutos hacia el mismo endpoint, con OIDC y el cuerpo
-   `{"idEscuela":"<clave de la escuela>"}` [NO VERIFICADO: sintaxis exacta]:
-   ```
-   gcloud scheduler jobs create http edupay-sync-respaldo \
-     --project=edupay-514413 --location=us-central1 --schedule="*/15 * * * *" \
-     --uri=https://<URL-del-servicio>/api/internal/bridge/notify --http-method=POST \
-     --headers=Content-Type=application/json --message-body='{"idEscuela":"<clave>"}' \
-     --oidc-service-account-email=edupay-notify-push@edupay-514413.iam.gserviceaccount.com \
-     --oidc-token-audience=https://<URL-del-servicio>/api/internal/bridge/notify
-   ```
-   Un Job por escuela (hoy una). El respaldo cubre fallas del trigger o del tema.
-6. Alertas en Cloud Logging / Monitoring:
-   - Entradas con `[sync:abortado]` (severidad ERROR).
-   - Mensajes en el tema de muertos.
-   - Ninguna corrida exitosa en 30 minutos (métrica sobre la auditoría o sobre el log de la corrida).
-   El correo de destino de las alertas está por definir.
-7. Configurar en Cloud Run las tres variables obligatorias de la tabla y crear una revisión sin tráfico para probar
-   primero.
+Resumen: habilitar Pub/Sub y Scheduler, crear tema y tema de mensajes muertos, cuenta de servicio y permisos, variables
+en una revisión sin tráfico, suscripción push con OIDC, respaldo con Scheduler (creado en pausa) y alertas.
 
 ## Instrucciones para el Dashboard (repo `Dashboard-Refereence`, no revisado)
 

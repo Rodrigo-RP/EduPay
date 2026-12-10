@@ -25,7 +25,7 @@ type FetchLike = (url: string) => Promise<{ ok: boolean; status: number; json():
 interface Jwk extends JsonWebKey { kid?: string; alg?: string; kty?: string }
 
 export interface OidcVerifierOptions {
-  /** Audiencia exacta que debe traer el token (la URL del endpoint). */
+  /** Audiencia exacta que debe traer el token (la URL base del servicio). */
   audience: string;
   /** Correos de cuenta de servicio autorizados. */
   allowedEmails: string[];

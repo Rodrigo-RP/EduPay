@@ -3,7 +3,7 @@
  * `EDUPAY_NOTIFY_ENABLED=true` el endpoint responde 404 como si no existiera.
  *
  *   EDUPAY_NOTIFY_ENABLED         "true" para encenderlo.
- *   EDUPAY_NOTIFY_AUDIENCE        URL https EXACTA del endpoint (es la audiencia que firma Google en el token).
+ *   EDUPAY_NOTIFY_AUDIENCE        URL base https EXACTA del servicio, sin ruta (es la audiencia que firma Google en el token).
  *   EDUPAY_NOTIFY_ALLOWED_EMAILS  cuentas de servicio autorizadas a avisar, separadas por coma.
  *
  * Opcionales de frescura (docs/SINCRONIZACION-DASHBOARD.md):

@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { StudentCombobox } from "@/components/student-combobox";
+import { SyncStatusBanner } from "@/components/sync-status-banner";
 import { GeneracionMensual, GeneracionDesdeCatalogo, RecargosYMora } from "@/components/cargos-paneles";
 import {
   FileText, Plus, AlertTriangle, CheckCircle, Clock, DollarSign,
@@ -299,6 +300,7 @@ export default function Cargos() {
   // ── Render ────────────────────────────────────────────────────────────────────
   return (
     <div>
+      <SyncStatusBanner />
       {/* ── Header ── */}
       <div className="flex items-center justify-between mb-6">
         <div>

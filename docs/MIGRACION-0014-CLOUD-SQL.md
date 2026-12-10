@@ -1,6 +1,6 @@
 # Aplicar la migración 0014 y desplegar la fase 6 en Cloud SQL / Cloud Run (producción)
 
-**Estado:** preparada el 09-dic-2026; **no aplicada, nada ejecutado en producción**. Requiere la autorización explícita de Karla ("Autorizo…") antes de cada paso marcado como "con autorización" y un respaldo confirmado.
+**Estado:** **aplicada y verificada el 09-dic-2026** (historial 15 de 15; `db:verify:prod` reporta estructura idéntica al catálogo). Respaldo previo: 1796851219938. Los pasos de abajo se conservan como referencia del procedimiento; cada paso en producción exigió la autorización explícita de Karla ("Autorizo…") y un respaldo confirmado.
 
 ## Qué hace
 `drizzle/migrations/0014_celular_dashboard_tutor.sql`:

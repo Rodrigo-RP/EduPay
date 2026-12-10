@@ -38,8 +38,9 @@ export function decodeChange(payload: string | undefined | null): DataChange | n
 }
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-// Rutas que escriben pero no cambian datos que el usuario vea: sesión, asistente y vistas previas.
-const IGNORED = /^\/api\/(auth\/|assistant\/)|\/preview\/?$/;
+// Rutas que escriben pero no cambian datos que el usuario vea: sesión, asistente, vistas previas y avisos
+// internos máquina a máquina (sin escuela en la sesión: difundirían a todas; la sincronización publica el suyo).
+const IGNORED = /^\/api\/(auth\/|assistant\/|internal\/)|\/preview\/?$/;
 
 export function shouldNotifyRequest(method: string, path: string, status: number): boolean {
   return MUTATING.has(method.toUpperCase()) && status >= 200 && status < 300 && path.startsWith("/api/") && !IGNORED.test(path);

@@ -36,6 +36,7 @@ describe("Qué escrituras avisan", () => {
     expect(shouldNotifyRequest("POST", "/api/assistant/chat", 200)).toBe(false);
     expect(shouldNotifyRequest("POST", "/api/notifications/email/preview", 200)).toBe(false);
     expect(shouldNotifyRequest("POST", "/ws/realtime", 200)).toBe(false);
+    expect(shouldNotifyRequest("POST", "/api/internal/bridge/notify", 200)).toBe(false);
   });
 });
 

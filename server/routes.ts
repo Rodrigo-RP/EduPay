@@ -46,6 +46,7 @@ import { registerEmailWebhookRuntime } from "./lib/email/webhook-runtime";
 import { financialRequestValidation } from "./lib/financial-request-validation";
 import { registerBootstrapRoute } from "./routes/bootstrap";
 import { registerSsoRoutes } from "./routes/sso";
+import { registerBridgeNotifyRoute, registerBridgeStatusRoute } from "./routes/bridge-notify";
 import { registerStaffCandidateRoutes } from "./routes/staff-candidates";
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -59,6 +60,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // un objeto ordinario (sanitizeInput recorre typeof body === 'object').
   registerStripeWebhookRoute(app);
   registerEmailWebhookRuntime(app,pool);
+  // Aviso del Dashboard (token OIDC de Google, apagado por defecto): también antes de sanitizeInput; no usa sesión de usuario.
+  registerBridgeNotifyRoute(app);
 
   // ── Middlewares de seguridad globales ────────────────────────────────────────
   app.use(secureCors);
@@ -95,6 +98,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ── Montar módulos de dominio (en orden lógico de dependencia) ────────────────
   registerAuthRoutes(app);
   registerSsoRoutes(app);
+  registerBridgeStatusRoute(app); // después de app.use("/api/admin", authenticateToken, …)
   registerStaffCandidateRoutes(app);
   registerUserRoutes(app);
   registerAdminRoutes(app);

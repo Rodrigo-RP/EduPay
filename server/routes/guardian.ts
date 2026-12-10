@@ -33,6 +33,7 @@ import {
   resolveConfiguredDueDate,
   usesConfiguredDueDate,
 } from "../lib/due-date-resolver";
+import { syncBlockReason } from "../lib/bridge-notify/freshness";
 
 function sendDueDateResolutionError(res: any, error: unknown): boolean {
   if (!(error instanceof DueDateResolutionError)) return false;
@@ -654,6 +655,14 @@ export async function registerGuardianRoutes(
       const userCampusId  = req.user.campus_id;
       const userTenantId  = req.user.tenant_id;
       const isDryRun      = !!dry_run;
+
+      // Con SYNC_BLOCK_STALE_MINUTES definido no se crean cargos reales mientras los datos del Dashboard estén sin
+      // confirmar (sincronización abortada, ausente o vencida): un cargo sobre un alumno o tutor desactualizado sale mal.
+      // La vista previa (dry_run) no escribe nada y no se bloquea.
+      if (!isDryRun) {
+        const bloqueo = await syncBlockReason(pool, Number(userTenantId));
+        if (bloqueo) return res.status(409).json({ message: bloqueo, code: "SYNC_STALE" });
+      }
 
       // Validación básica de montos para cargos extraordinarios
       if (monto_manual !== undefined) {

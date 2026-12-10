@@ -237,11 +237,19 @@ export interface RunSyncOptions {
   apply: boolean;
   /** Solo para una corrida manual y revisada: permite superar los límites de cambios masivos. */
   allowMassChanges?: boolean;
+  /**
+   * Cuánto esperar el candado de la escuela si hay otra corrida en curso (ms). Por defecto 0: se omite la corrida (el
+   * modo de una ejecución programada, que volverá a correr pronto). Una corrida disparada por un aviso del Dashboard
+   * espera, porque omitirla dejaría sin leer el cambio que la provocó.
+   */
+  waitForLockMs?: number;
 }
 
 export interface RunSyncResult { applied: boolean; report: SyncReport }
 
-export async function runFirebaseSync({ db, tenantId, payload, apply, allowMassChanges = false }: RunSyncOptions): Promise<RunSyncResult> {
+const LOCK_POLL_MS = 250;
+
+export async function runFirebaseSync({ db, tenantId, payload, apply, allowMassChanges = false, waitForLockMs = 0 }: RunSyncOptions): Promise<RunSyncResult> {
   const client = await db.connect();
   let committed = false;
   let report: SyncReport;
@@ -255,9 +263,17 @@ export async function runFirebaseSync({ db, tenantId, payload, apply, allowMassC
       return { applied: false, report };
     }
     await client.query("BEGIN");
-    // Con una corrida cada pocos minutos, esperar el candado acumularía corridas: si está ocupado, se omite esta.
-    const lock = await client.query(`SELECT pg_try_advisory_xact_lock(hashtext($1)) AS locked`, [`firebase-bridge:${tenantId}`]);
-    if (lock.rows[0]?.locked === false) throw new SyncBusyError();
+    // Con una corrida cada pocos minutos, esperar el candado acumularía corridas: por defecto, si está ocupado se omite esta.
+    // Con `waitForLockMs` (corridas por aviso) se reintenta hasta ese límite y, si no se obtiene, también se omite.
+    const lockSql = `SELECT pg_try_advisory_xact_lock(hashtext($1)) AS locked`;
+    const lockKey = [`firebase-bridge:${tenantId}`];
+    const deadline = Date.now() + Math.max(0, waitForLockMs);
+    let locked = (await client.query(lockSql, lockKey)).rows[0]?.locked !== false;
+    while (!locked && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+      locked = (await client.query(lockSql, lockKey)).rows[0]?.locked !== false;
+    }
+    if (!locked) throw new SyncBusyError();
     const local = await loadLocalState(client, tenantId);
     const plan = planFirebaseSync(payload, local);
     // Límites de cambios masivos: ante un Dashboard con datos anómalos no se escribe nada (el ROLLBACK lo hace el catch).

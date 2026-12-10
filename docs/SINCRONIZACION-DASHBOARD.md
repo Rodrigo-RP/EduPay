@@ -68,7 +68,7 @@ Ninguna es secreto: no hay credenciales nuevas. Las variables del puente (URL de
 ya existen para el Job `edupay-sync-puente`.
 
 La audiencia es la URL base del servicio y debe coincidir carácter por carácter con la configurada en la suscripción y
-en el Scheduler. Se usa la URL base y no la del endpoint porque, con el servicio privado, Cloud Run valida primero el
+en el Scheduler. Se usa la URL base y no la del endpoint porque, si el servicio es privado, Cloud Run valida primero el
 mismo token con la URL del servicio como audiencia; la aplicación vuelve a validarlo (audiencia, correo, firma).
 [NO VERIFICADO contra Cloud Run real: confirmar en la prueba del paso 5 del orden de puesta en marcha.]
 

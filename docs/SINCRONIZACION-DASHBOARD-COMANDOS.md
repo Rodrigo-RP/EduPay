@@ -14,9 +14,11 @@ Reglas de uso:
 
 ## Fase 0. Requisitos (no son comandos de Cloud)
 
-1. Primer `--apply` manual del rezago acumulado, revisado y con respaldo (ver "Orden de puesta en marcha" del documento
-   de diseño). **No encender el endpoint antes de esto.**
-2. Actualizar la imagen del Job `edupay-sync-puente` a la de la fase 6 y correr su simulacro.
+1. Primer `--apply` manual del rezago acumulado, revisado y con respaldo (comandos en
+   [SINCRONIZACION-APPLY-COMANDOS.md](SINCRONIZACION-APPLY-COMANDOS.md), después del simulacro del requisito 2).
+   **No encender el endpoint antes de esto.**
+2. Actualizar la imagen del Job `edupay-sync-puente` a la de la fase 6 y correr su simulacro (comandos en
+   [SINCRONIZACION-JOB-COMANDOS.md](SINCRONIZACION-JOB-COMANDOS.md)).
 3. Imagen de EduPay con el código del endpoint construida y desplegada (Cloud Build, como en la fase 6). Sin esa imagen
    el endpoint no existe.
 4. La clave de la escuela (`firebase_id_escuela`) a la mano. Se obtiene con una consulta de solo lectura
@@ -40,9 +42,12 @@ echo "PROJECT_NUMBER=$PROJECT_NUMBER"
 echo "SERVICE_URL=$SERVICE_URL"
 gcloud services list --enabled --filter="name:(pubsub.googleapis.com OR cloudscheduler.googleapis.com)" --format="value(name)"
 gcloud run services describe $SERVICE --region $REGION --format='value(status.traffic[].revisionName,status.traffic[].percent,status.traffic[].tag)'
+gcloud run services get-iam-policy $SERVICE --region $REGION
 ```
 
-Qué revisar: que `SERVICE_URL` sea la URL del servicio (sin diagonal final), y qué APIs ya están habilitadas. Las
+Qué revisar: que `SERVICE_URL` sea la URL del servicio (sin diagonal final), qué APIs ya están habilitadas y si el
+servicio es público (`allUsers` con `roles/run.invoker`) o privado. Aquí `JOB` es el Job de respaldo del Scheduler; el
+Job del puente usa otra variable (`PUENTE_JOB`) en su propio documento. Las
 variables viven solo en esa sesión de Cloud Shell: si se reabre, repetir este bloque.
 
 Para el Scheduler hace falta la clave de la escuela. Definirla en la misma sesión (no es secreto, pero tampoco va al repo):
@@ -79,7 +84,8 @@ Reversa: `gcloud pubsub topics delete $TOPIC` / `$DLQ_TOPIC` y `gcloud iam servi
 ## Fase C. Permisos (ESCRIBE EN PRODUCCIÓN)
 
 ```bash
-# 1. La cuenta de servicio puede invocar el servicio privado (Cloud Run valida el token antes que la aplicación).
+# 1. La cuenta de servicio puede invocar el servicio. Si el servicio es privado, Cloud Run valida el token antes que la
+#    aplicación; si es público (allUsers), este permiso no estorba y la aplicación sigue validando el token por su cuenta.
 gcloud run services add-iam-policy-binding $SERVICE --region $REGION \
   --member="serviceAccount:${NOTIFY_SA}" --role="roles/run.invoker"
 
@@ -149,14 +155,14 @@ gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=edup
 Pruebas (SOLO LECTURA de EduPay; no escriben nada):
 
 ```bash
-# Sin token: Cloud Run debe rechazarlo (403) porque el servicio es privado.
+# Sin token: debe rechazarse (403 de Cloud Run si el servicio es privado; 401 de la aplicación si es público).
 curl -s -o /dev/null -w "sin token: %{http_code}\n" -X POST "$SERVICE_URL/api/internal/bridge/notify"
 # La aplicación sigue respondiendo como antes.
 curl -s -o /dev/null -w "raiz: %{http_code}\n" "$SERVICE_URL/"
 curl -s -o /dev/null -w "sso config: %{http_code}\n" "$SERVICE_URL/api/auth/sso/config"
 ```
 
-Esperado: `sin token: 403` (o 401), `raiz: 200`, `sso config: 200`.
+Esperado: `sin token: 401` o `403` (nunca 200 ni 204), `raiz: 200`, `sso config: 200`.
 
 ## Fase F. Suscripción push con OIDC y mensajes muertos (ESCRIBE EN PRODUCCIÓN)
 

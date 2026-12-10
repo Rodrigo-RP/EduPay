@@ -50,6 +50,19 @@ export function extractIdEscuela(body: unknown): string | null {
   return typeof candidate === "string" && ESCUELA_RE.test(candidate) ? candidate : null;
 }
 
+/**
+ * Hora en que Pub/Sub publicó el aviso (`message.publishTime`), en ms. El puente guarda su respuesta 60 s en memoria:
+ * una foto generada ANTES de esta hora puede no traer el cambio que originó el aviso. El respaldo (cuerpo directo) no
+ * la trae. Un valor ilegible o muy en el futuro se ignora para no pedir reintentos que nunca prosperarían.
+ */
+export function extractPublishTimeMs(body: unknown, now: number = Date.now()): number | null {
+  const m = (body as any)?.message;
+  const raw = m?.publishTime ?? m?.publish_time;
+  if (typeof raw !== "string") return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) && ms <= now + 5 * 60_000 ? ms : null;
+}
+
 function defaultDeps(verifyBearer: BridgeNotifyDeps["verifyBearer"]): BridgeNotifyDeps {
   return {
     verifyBearer,
@@ -130,6 +143,15 @@ export function registerBridgeNotifyRoute(app: Express, injected: Partial<Bridge
 
     try {
       const result = await run(`${tenantId}|${idEscuela}`);
+      // La foto salió de la caché del puente y es anterior al aviso: puede faltar el cambio. Pub/Sub reintenta y la
+      // caché (60 s) ya habrá vencido. Aplicar la foto vieja no daña: es la misma que ya se había aplicado.
+      const notBefore = extractPublishTimeMs(req.body);
+      const generadoEn = Date.parse(String(result.report?.generadoEn ?? ""));
+      if (notBefore !== null && Number.isFinite(generadoEn) && generadoEn < notBefore) {
+        auditLogger.warn("bridge_notify.stale_snapshot", {});
+        res.setHeader("Retry-After", "15");
+        return res.status(503).json({ message: "La foto del puente es anterior al aviso; reintentar" });
+      }
       return res.status(200).json({ ok: true, aplicado: result.applied });
     } catch (err) {
       if (err instanceof SyncGuardError) {

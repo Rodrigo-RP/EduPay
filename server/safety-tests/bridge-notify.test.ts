@@ -1,5 +1,5 @@
 /**
- * BN-01 a BN-26: aviso del Dashboard (verificación OIDC, endpoint, coalescedor, frescura y espera del candado).
+ * BN-01 a BN-31: aviso del Dashboard (verificación OIDC, endpoint, coalescedor, frescura y espera del candado).
  * Sin base de datos ni red: llaves RSA generadas en la prueba, JWKS y consultas simuladas.
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -17,7 +17,7 @@ import { createOidcVerifier, OidcError } from "../lib/bridge-notify/oidc";
 import { loadBridgeNotifyConfig, staleMinutes, blockStaleMinutes } from "../lib/bridge-notify/config";
 import { createCoalescer } from "../lib/bridge-notify/coalescer";
 import { getSyncFreshness, syncBlockReason } from "../lib/bridge-notify/freshness";
-import { registerBridgeNotifyRoute, extractIdEscuela, NOTIFY_PATH } from "../routes/bridge-notify";
+import { registerBridgeNotifyRoute, extractIdEscuela, extractPublishTimeMs, NOTIFY_PATH } from "../routes/bridge-notify";
 import { runFirebaseSync, SyncBusyError, SyncGuardError } from "../lib/firebase-bridge-sync";
 import { BridgeError } from "../lib/firebase-bridge-client";
 import type { BridgePayload } from "../lib/firebase-bridge-plan";
@@ -252,6 +252,30 @@ describe("Endpoint POST /api/internal/bridge/notify", () => {
     expect(d.recordAbort).toHaveBeenCalledWith(7, guards);
     expect(spy.mock.calls.some((c) => String(c[0]).startsWith("[sync:abortado]"))).toBe(true);
     spy.mockRestore();
+  });
+  it("BN-29: extrae la hora de publicación de Pub/Sub; ignora lo ilegible, lo ausente y lo muy futuro", () => {
+    const now = Date.parse("2026-12-10T12:00:00Z");
+    expect(extractPublishTimeMs({ message: { publishTime: "2026-12-10T11:59:30.123Z" } }, now)).toBe(Date.parse("2026-12-10T11:59:30.123Z"));
+    expect(extractPublishTimeMs({ message: { publish_time: "2026-12-10T11:59:30Z" } }, now)).toBe(Date.parse("2026-12-10T11:59:30Z"));
+    expect(extractPublishTimeMs({ idEscuela: "ESC1" }, now)).toBeNull();
+    expect(extractPublishTimeMs({ message: { publishTime: "no es fecha" } }, now)).toBeNull();
+    expect(extractPublishTimeMs({ message: { publishTime: "2027-01-01T00:00:00Z" } }, now)).toBeNull();
+    expect(extractPublishTimeMs(null, now)).toBeNull();
+  });
+  const envelope = (publishTime: string) => ({
+    message: { data: Buffer.from(JSON.stringify({ idEscuela: "ESC1" })).toString("base64"), publishTime },
+  });
+  const withReport = (generadoEn: string) => ({ ...good(), sync: vi.fn(async () => ({ applied: true, report: { generadoEn } as any })) });
+  it("BN-30: si la foto del puente es anterior al aviso de Pub/Sub, pide reintento (503) con Retry-After", async () => {
+    const d = withReport("2026-12-10T11:59:00.000Z");
+    const r = await call(ENV_ON, d, { body: envelope("2026-12-10T11:59:30.000Z") });
+    expect(r.status).toBe(503);
+    expect(d.sync).toHaveBeenCalledTimes(1);
+  });
+  it("BN-31: si la foto es posterior al aviso, o el aviso no trae hora (respaldo), confirma con 200", async () => {
+    expect((await call(ENV_ON, withReport("2026-12-10T11:59:31.000Z"), { body: envelope("2026-12-10T11:59:30.000Z") })).status).toBe(200);
+    expect((await call(ENV_ON, withReport("2020-01-01T00:00:00.000Z"))).status).toBe(200);
+    expect((await call(ENV_ON, good())).status).toBe(200); // reporte sin generadoEn: no se puede juzgar, no se bloquea
   });
   it("BN-26: la corrida por aviso nunca permite cambios masivos", () => {
     const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../routes/bridge-notify.ts"), "utf8");

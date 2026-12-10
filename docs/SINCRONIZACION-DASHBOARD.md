@@ -35,6 +35,9 @@ Principios:
 - Avisos que llegan mientras hay una corrida en curso se juntan en una sola corrida extra (coalescer), no se encolan N.
 - Pub/Sub reintenta todo lo que no sea 2xx. Por eso el endpoint confirma (204/200) lo que reintentar no arreglaría
   (aviso mal formado, escuela desconocida, límites de seguridad superados) y responde 503 solo cuando reintentar sí sirve.
+- El puente guarda su respuesta 60 s en memoria. Para no perder un cambio por esa caché, si el aviso viene de Pub/Sub
+  (`message.publishTime`) y el `generadoEn` de la foto es anterior, EduPay responde 503 con `Retry-After` y Pub/Sub
+  reintenta cuando la caché ya venció. El respaldo del Scheduler no trae hora y no hace esta comprobación.
 - Nunca se usa `--allow-mass-changes` por esta vía. Si una corrida excede los límites (más de max(5, 10 %) bajas de
   alumnos o más de max(2, 20 %) desactivaciones de usuarios), no escribe nada, registra `[sync:abortado]` y guarda una
   fila de auditoría `firebase_bridge.sync_aborted`; una persona decide.
@@ -48,7 +51,7 @@ Principios:
 | 204 | Aviso mal formado o escuela desconocida | confirma |
 | 401 | Token ausente o no válido (firma, audiencia, emisor, correo, expiración) | reintenta y cae a dead-letter |
 | 404 | Función apagada (`EDUPAY_NOTIFY_ENABLED` distinto de `true`) | reintenta |
-| 503 + `Retry-After` | Candado ocupado más de 20 s, puente caído, base caída o configuración incompleta | reintenta |
+| 503 + `Retry-After` | Candado ocupado más de 20 s, puente caído, base caída, configuración incompleta o foto del puente anterior al aviso | reintenta |
 | 500 | Error inesperado | reintenta |
 
 ## Variables de entorno de EduPay (Cloud Run)
@@ -88,35 +91,13 @@ bloque que escribe en producción requiere el "Autorizo..." de Karla y, donde ap
 Resumen: habilitar Pub/Sub y Scheduler, crear tema y tema de mensajes muertos, cuenta de servicio y permisos, variables
 en una revisión sin tráfico, suscripción push con OIDC, respaldo con Scheduler (creado en pausa) y alertas.
 
-## Instrucciones para el Dashboard (repo `Dashboard-Refereence`, no revisado)
+## Instrucciones para el Dashboard
 
-Agregar una Cloud Function de Firestore que publique el aviso. Esbozo [NO VERIFICADO: depende de la versión de
-`firebase-functions` y de las colecciones reales del Dashboard]:
-
-```js
-const { PubSub } = require("@google-cloud/pubsub");
-const { onDocumentWritten } = require("firebase-functions/v2/firestore");
-
-const pubsub = new PubSub({ projectId: "edupay-514413" });
-const TOPIC = "edupay-dashboard-cambios";
-
-// Solo avisar si cambió un campo que el puente realmente lee (lista a definir con el código de puenteEduPayLectura).
-exports.avisarEduPay = onDocumentWritten("<ruta-del-documento>", async (event) => {
-  const antes = event.data?.before?.data() ?? null;
-  const despues = event.data?.after?.data() ?? null;
-  if (!cambioRelevante(antes, despues)) return;
-  const idEscuela = "<clave de la escuela del documento>";
-  await pubsub.topic(TOPIC).publishMessage({ json: { idEscuela } });
-});
-```
-
-Requisitos:
-
-- Publicar solo `{ "idEscuela": "..." }`. Nunca nombres, teléfonos, CURP ni datos de alumnos o familias.
-- Filtrar por campos relevantes para no avisar por cada escritura irrelevante. El coalescer de EduPay absorbe ráfagas,
-  pero cada aviso cuesta una lectura de la foto del puente.
-- Si se hacen escrituras masivas en el Dashboard, conviene agrupar (un aviso por escuela por ventana de segundos).
-- La cuenta de servicio de la función necesita `roles/pubsub.publisher` sobre el tema de `edupay-514413`.
+El Dashboard se implementa en su propio repo (`Dashboard-Refereence`), por separado. La guía completa, con el contrato
+del aviso, las funciones a escribir, las pruebas y los permisos, está en
+[INSTRUCCIONES-DASHBOARD-AVISO-EVENTO.md](INSTRUCCIONES-DASHBOARD-AVISO-EVENTO.md). Resumen: un trigger de Firestore
+sobre `usuarios`, `bajas` y `escuelas` que publica `{"idEscuela": "..."}` en el tema solo cuando cambia un campo que el
+puente lee, sin datos y sin debounce (EduPay junta las ráfagas).
 
 ## Orden de puesta en marcha
 

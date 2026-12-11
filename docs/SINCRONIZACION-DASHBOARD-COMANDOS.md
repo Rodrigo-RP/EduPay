@@ -14,13 +14,13 @@ Reglas de uso:
 
 ## Fase 0. Requisitos (no son comandos de Cloud)
 
-1. Primer `--apply` manual del rezago acumulado, revisado y con respaldo (comandos en
+1. `--apply` manual del pendiente (hoy chico: ver el simulacro del 10-dic), revisado y con respaldo (comandos en
    [SINCRONIZACION-APPLY-COMANDOS.md](SINCRONIZACION-APPLY-COMANDOS.md), después del simulacro del requisito 2).
    **No encender el endpoint antes de esto.**
 2. Actualizar la imagen del Job `edupay-sync-puente` a la de la fase 6 y correr su simulacro (comandos en
    [SINCRONIZACION-JOB-COMANDOS.md](SINCRONIZACION-JOB-COMANDOS.md)).
-3. Imagen de EduPay con el código del endpoint construida y desplegada (Cloud Build, como en la fase 6). Sin esa imagen
-   el endpoint no existe.
+3. Imagen de EduPay con el código del endpoint construida y desplegada (Cloud Build, como en la fase 6; comandos en
+   [SINCRONIZACION-IMAGEN-COMANDOS.md](SINCRONIZACION-IMAGEN-COMANDOS.md)). Sin esa imagen el endpoint no existe.
 4. La clave de la escuela (`firebase_id_escuela`) a la mano. Se obtiene con una consulta de solo lectura
    (`SELECT id, firebase_id_escuela FROM tenants;`) por el proxy de Cloud SQL.
 

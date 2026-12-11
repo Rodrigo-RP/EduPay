@@ -135,7 +135,7 @@ Revisar, en este orden:
 
 ## 7. Después del simulacro (no es parte de este documento)
 
-El primer `--apply` manual del rezago (requisito 1 de la Fase 0) necesita un respaldo previo y el "Autorizo..." de
+El `--apply` manual del pendiente (requisito 1 de la Fase 0) necesita un respaldo previo y el "Autorizo..." de
 Karla; sus comandos están en [SINCRONIZACION-APPLY-COMANDOS.md](SINCRONIZACION-APPLY-COMANDOS.md) y solo se usan
 después de revisar este reporte. La imagen de EduPay con el endpoint de aviso se
 construye aparte (requisito 4 de la Fase 0): si se construye antes del `--apply`, conviene volver a actualizar el Job

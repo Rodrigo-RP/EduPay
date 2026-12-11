@@ -101,9 +101,10 @@ puente lee, sin datos y sin debounce (EduPay junta las ráfagas).
 
 ## Orden de puesta en marcha
 
-1. Revisión manual del primer `--apply`. Nunca se ha corrido tras la carga del 17-nov-2026: hay rezago acumulado
-   (candidatos de personal, actualizaciones de alumnos, conflictos de teléfono). Correr primero el dry-run, revisar el
-   informe y aplicarlo a mano una vez, con respaldo, para que el primer aplicado automático no sea el grande.
+1. Revisión manual del `--apply` pendiente. Los registros del Job muestran aplicaciones manuales el 17-nov (carga
+   inicial), el 23-nov y el 3-dic-2026; el simulacro del 10-dic solo trae 2 actualizaciones de alumnos, así que no hay
+   un rezago grande. Aun así, el último aplicado manual antes de encender el aviso se hace con simulacro revisado y
+   respaldo, para que la primera corrida automática parta de cero pendientes.
    `server/scripts/sync-firebase-bridge.ts --tenant=<id> --apply --confirm-tenant=<id>`
 2. Actualizar la imagen del Job `edupay-sync-puente` a la de la fase 6 y correr su simulacro.
 3. Desplegar EduPay con el endpoint apagado (comportamiento actual) y confirmar que `/api/internal/bridge/notify`

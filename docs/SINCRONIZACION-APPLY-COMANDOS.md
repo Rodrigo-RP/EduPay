@@ -1,4 +1,7 @@
-# Comandos de Cloud Shell: primer `--apply` manual del rezago del puente
+# Comandos de Cloud Shell: `--apply` manual del pendiente del puente
+
+Contexto: según los registros del Job, ya hubo aplicaciones manuales el 17-nov (carga inicial), el 23-nov y el 3-dic-2026.
+Este documento sirve para el siguiente aplicado, que hoy sería chico.
 
 Estado: **preparados, no ejecutados**. Es el requisito 1 de la Fase 0 de
 [SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md). Va después del simulacro de

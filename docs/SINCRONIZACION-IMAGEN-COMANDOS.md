@@ -1,0 +1,202 @@
+# Comandos de Cloud Shell: imagen de EduPay con el endpoint de aviso
+
+Estado: **preparados, no ejecutados**. Es el requisito 3 de la Fase 0 de
+[SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md). Sigue el mismo flujo que la fase 6:
+Cloud Build, revisión sin tráfico, pruebas de humo, y solo después tráfico.
+
+## Qué incluye la imagen nueva
+
+Código hasta `c984a96` (las confirmaciones posteriores solo tocan documentación): endpoint
+`POST /api/internal/bridge/notify`, espera de candado de la sincronización, `GET /api/admin/sync-status`, aviso de
+frescura en Cargos y bloqueo opcional de cargos. Todo apagado por defecto salvo dos cosas visibles:
+
+1. **El aviso ámbar de Cargos aparecerá solo.** `GET /api/admin/sync-status` calcula la frescura desde la última fila
+   `firebase_bridge.sync` de la auditoría. Hoy las sincronizaciones son manuales (la última, el 11-dic a las 14:45 UTC),
+   así que 60 minutos después de cada una Cargos mostraría "datos desactualizados". Es verdad, pero es ruido mientras
+   no exista la sincronización automática. Recomendación: desplegar con `SYNC_STALE_MINUTES=10080` (7 días) y quitar la
+   variable cuando el Scheduler y el aviso por evento estén funcionando. El bloque 4 la incluye; si prefieres ver el
+   aviso real desde el primer día, quita esa línea.
+2. **Una consulta más a la auditoría** cada 60 s por navegador con Cargos abierto (la del aviso). Es una consulta
+   agregada, de lectura.
+
+El endpoint de aviso **sigue apagado** (responde 404) hasta que se definan `EDUPAY_NOTIFY_ENABLED` y compañía, en la
+Fase D de [SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md). Esta imagen no trae migraciones:
+el esquema de producción (15 de 15) no cambia.
+
+## Reglas de uso
+
+- Los bloques **SOLO LECTURA** se corren sin riesgo.
+- Cada bloque **ESCRIBE EN PRODUCCIÓN** (construir la imagen, crear la revisión, mover el tráfico, actualizar el Job)
+  requiere su propio "Autorizo..." de Karla.
+- La clave publicable de Stripe (`pk_...`) se teclea al construir; **debe ser la misma** que usa la imagen actual, o
+  los formularios de pago de Stripe dejarían de funcionar. Nunca teclear una clave secreta (`sk_...`).
+- Los comandos de `gcloud` se escribieron sin ejecutarlos. Los marcados [NO VERIFICADO] pueden necesitar ajuste con
+  `--help`.
+- Pegar la salida de cada bloque antes de pasar al siguiente.
+
+## 1. Variables y estado actual (SOLO LECTURA)
+
+```bash
+export PROJECT_ID=edupay-514413 REGION=us-central1 SERVICE=edupay
+gcloud config set project $PROJECT_ID
+gcloud run services describe $SERVICE --region $REGION --format='value(status.traffic[].revisionName,status.traffic[].percent,status.traffic[].tag)'
+gcloud run services describe $SERVICE --region $REGION --format='value(spec.template.spec.containers[0].image)'
+```
+
+Esperado: `edupay-fase6-b0546b` al 100 % y la imagen de la fase 6. **Anota el nombre de la revisión que sirve el 100 %**:
+es la reversa del bloque 5.
+
+## 2. Código exacto a construir (SOLO LECTURA de Git)
+
+En Cloud Shell, en una carpeta nueva (no reutilizar `edupay-build` ni `edupay-check`):
+
+```bash
+cd ~
+git clone --branch puente-firebase https://github.com/Rodrigo-RP/EduPay.git edupay-build-aviso
+cd edupay-build-aviso
+git checkout fe2d8bb
+git log -1 --oneline
+git status --short | wc -l
+git merge-base --is-ancestor c984a96 HEAD && echo "OK: incluye c984a96 (endpoint de aviso)" || echo "DETENER: no incluye el endpoint"
+test -f server/routes/bridge-notify.ts && echo "OK: existe bridge-notify.ts" || echo "DETENER: falta bridge-notify.ts"
+```
+
+Esperado: `git log -1` dice `fe2d8bb ...`, `git status` cuenta 0 líneas, y los dos `OK`. Si algo dice `DETENER`, no
+construir. `gcloud builds submit` sube la carpeta tal cual está: por eso se usa un clon limpio y una confirmación
+fija, no la carpeta de trabajo de siempre.
+
+## 3. Construir la imagen (ESCRIBE EN PRODUCCIÓN: crea una imagen en Artifact Registry; no cambia el servicio)
+
+Dentro de `~/edupay-build-aviso`:
+
+```bash
+read -rp "Clave publicable de Stripe (pk_..., la misma de siempre): " STRIPE_PK
+gcloud builds submit --config cloudbuild.yaml --substitutions=_STRIPE_PK="$STRIPE_PK"
+unset STRIPE_PK
+```
+
+`cloudbuild.yaml` rechaza el build si la clave no empieza con `pk_test_` o `pk_live_`. El build tarda varios minutos.
+Al terminar, anotar el `BUILD_ID` (aparece como `ID` y como etiqueta de la imagen) y confirmar `STATUS: SUCCESS`:
+
+```bash
+gcloud builds list --limit=2 --format='table(id,status,createTime,images)'
+```
+
+## 4. Revisión nueva sin tráfico (ESCRIBE EN PRODUCCIÓN: crea una revisión; el tráfico no cambia)
+
+Sustituir `<BUILD_ID>` por el ID del bloque 3 y `<SUFIJO>` por sus primeros 6 caracteres:
+
+```bash
+export BUILD_ID=<BUILD_ID>
+gcloud run deploy $SERVICE --region $REGION --project $PROJECT_ID \
+  --image=us-central1-docker.pkg.dev/edupay-514413/edupay/app:${BUILD_ID} \
+  --no-traffic --tag=aviso --revision-suffix=aviso-<SUFIJO> \
+  --update-env-vars=SYNC_STALE_MINUTES=10080
+```
+
+`gcloud run deploy` sobre un servicio existente conserva variables, secretos y la conexión a Cloud SQL, y solo cambia
+la imagen y lo que se indica. `SYNC_STALE_MINUTES=10080` es la recomendación del apartado 1 de este documento; quitar
+la línea si se quiere ver el aviso real desde el principio.
+
+Verificación (SOLO LECTURA):
+
+```bash
+gcloud run services describe $SERVICE --region $REGION --format='value(status.traffic[].revisionName,status.traffic[].percent,status.traffic[].tag)'
+gcloud run revisions list --service $SERVICE --region $REGION --limit=3
+```
+
+Esperado: el 100 % sigue en la revisión que se anotó en el bloque 1, y la revisión `edupay-aviso-<SUFIJO>` aparece con la
+etiqueta `aviso` y 0 %. Si la revisión no queda lista, ver los registros de arranque:
+
+```bash
+gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.revision_name=\"edupay-aviso-<SUFIJO>\" AND severity>=ERROR" \
+  --project=$PROJECT_ID --freshness=30m --limit=10 --format="value(timestamp,textPayload)"
+```
+
+Reversa: no hace falta; la revisión nueva no recibe tráfico. Si sobra, se puede dejar.
+
+## 5. Pruebas de humo en la revisión nueva (SOLO LECTURA de EduPay)
+
+La etiqueta `aviso` da una URL propia que llega solo a esa revisión:
+
+```bash
+export TAG_URL=$(gcloud run services describe $SERVICE --region $REGION --format='value(status.traffic[].url)' | tr ';' '\n' | grep "aviso---" | head -1)
+echo "TAG_URL=$TAG_URL"
+curl -s -o /dev/null -w "raiz: %{http_code}\n" "$TAG_URL/"
+curl -s -o /dev/null -w "sso config: %{http_code}\n" "$TAG_URL/api/auth/sso/config"
+curl -s -w "\nsync-status sin token: %{http_code}\n" "$TAG_URL/api/admin/sync-status"
+curl -s -o /dev/null -w "aviso apagado: %{http_code}\n" -X POST "$TAG_URL/api/internal/bridge/notify"
+curl -s -o /dev/null -w "cargos sin token: %{http_code}\n" "$TAG_URL/api/admin/charges"
+```
+
+[NO VERIFICADO] El formato del campo `status.traffic[].url` y que la URL de la etiqueta comience con `aviso---`.
+Esperado:
+
+- `raiz: 200` y `sso config: 200`.
+- `sync-status sin token: 401` con "Token requerido". Es la prueba de que la imagen trae la ruta nueva: la anterior
+  respondería 404.
+- `aviso apagado: 404`. El endpoint existe pero está apagado.
+- `cargos sin token: 401`.
+
+Si algún resultado no coincide, **no mover el tráfico** y pegar la salida.
+
+## 6. Pasar el tráfico a la revisión nueva (ESCRIBE EN PRODUCCIÓN)
+
+```bash
+gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=edupay-aviso-<SUFIJO>=100
+```
+
+Reversa inmediata (el nombre es el del bloque 1: la revisión que servía el 100 %):
+
+```bash
+gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=edupay-fase6-b0546b=100
+```
+
+Revisar dos veces antes de pegar: ya ocurrió que se ejecutó la reversa en lugar del avance. El avance lleva
+`edupay-aviso-<SUFIJO>`; la reversa, `edupay-fase6-b0546b`.
+
+Pruebas con el servicio principal (SOLO LECTURA):
+
+```bash
+export SERVICE_URL=$(gcloud run services describe $SERVICE --region $REGION --format='value(status.url)')
+curl -s -o /dev/null -w "raiz: %{http_code}\n" "$SERVICE_URL/"
+curl -s -o /dev/null -w "sync-status sin token: %{http_code}\n" "$SERVICE_URL/api/admin/sync-status"
+```
+
+Luego, a mano y con una sesión normal: abrir Cargos y comprobar que carga igual que antes y, con
+`SYNC_STALE_MINUTES=10080`, que no aparece el aviso ámbar.
+
+## 7. El Job del puente a la misma imagen (ESCRIBE EN PRODUCCIÓN)
+
+Solo después de que el bloque 6 quede bien. Mantiene el Job alineado con el servicio:
+
+```bash
+export PUENTE_JOB=edupay-sync-puente
+export NEW_IMAGE=$(gcloud run revisions describe edupay-aviso-<SUFIJO> --region $REGION --format='value(spec.containers[0].image)')
+export PREV_IMAGE=$(gcloud run jobs describe $PUENTE_JOB --region $REGION --format='value(spec.template.spec.template.spec.containers[0].image)')
+echo "NEW_IMAGE  = $NEW_IMAGE"
+echo "PREV_IMAGE = $PREV_IMAGE"
+gcloud run jobs describe $PUENTE_JOB --region $REGION | grep -q -- "--apply" && echo "DETENER: el Job tiene --apply" || echo "OK: el Job no tiene --apply"
+```
+
+Solo si dice `OK`:
+
+```bash
+gcloud run jobs update $PUENTE_JOB --region $REGION --image "$NEW_IMAGE"
+gcloud run jobs execute $PUENTE_JOB --region $REGION --wait
+gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"$PUENTE_JOB\"" \
+  --project=$PROJECT_ID --order=desc --freshness=5m --limit=80 --format="value(textPayload)" \
+  | grep -E '"modo"|generadoEn|ToCreate|ToUpdate|studentsBaja|usersToDeactivate|"ok"|sync:' | head -30
+```
+
+Esperado: `"modo": "dry-run (no se escribió nada)"`, `guards.ok: true` y los pendientes en 0 (o solo cambios
+explicables que haya hecho el Dashboard). Reversa del Job: `gcloud run jobs update $PUENTE_JOB --region $REGION --image "$PREV_IMAGE"`.
+
+## 8. Después
+
+- Seguir con las Fases A a G de [SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md); la Fase D
+  crea otra revisión que enciende el endpoint con las variables `EDUPAY_NOTIFY_*`. El `SYNC_STALE_MINUTES=10080` de este
+  documento se conserva en esa revisión y se quita cuando el aviso por evento y el Scheduler estén funcionando:
+  `gcloud run services update $SERVICE --region $REGION --remove-env-vars=SYNC_STALE_MINUTES` (genera una revisión).
+- Anotar en la memoria del proyecto el ID de build, el nombre de la revisión y la fecha.
+- Si tras el bloque 6 algo falla en producción, aplicar la reversa del bloque 6 primero y diagnosticar después.

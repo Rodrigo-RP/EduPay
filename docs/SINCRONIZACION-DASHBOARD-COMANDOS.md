@@ -1,6 +1,9 @@
 # Comandos de Cloud Shell: sincronización Dashboard a EduPay por evento
 
-Estado: **preparados, no ejecutados**. Contexto y diseño en [SINCRONIZACION-DASHBOARD.md](SINCRONIZACION-DASHBOARD.md).
+Estado (11-dic-2026): **ejecutadas** la Fase B reducida (solo la API de Cloud Scheduler y la cuenta de servicio; sin
+Pub/Sub), la C sin el paso 1 (el servicio es público y la aplicación valida el token), la D, la E y la G. **Pendientes**:
+F (Pub/Sub y suscripción push), H (alertas) e I (Dashboard). La sincronización corre hoy solo con el respaldo de Cloud
+Scheduler cada 15 minutos. Contexto y diseño en [SINCRONIZACION-DASHBOARD.md](SINCRONIZACION-DASHBOARD.md).
 
 Reglas de uso:
 
@@ -121,13 +124,27 @@ Solo después de la Fase 0. Crea una revisión nueva con el endpoint encendido, 
 conserva las demás variables y los secretos.
 
 ```bash
-gcloud run services update $SERVICE --region $REGION --no-traffic --tag=notify \
+gcloud run services update $SERVICE --region $REGION --project $PROJECT_ID \
+  --no-traffic --tag=notify --revision-suffix=notify-<SUFIJO> \
   --update-env-vars="EDUPAY_NOTIFY_ENABLED=true,EDUPAY_NOTIFY_AUDIENCE=${SERVICE_URL},EDUPAY_NOTIFY_ALLOWED_EMAILS=${NOTIFY_SA}"
 ```
 
-[NO VERIFICADO] La revisión nueva se construye con la plantilla vigente del servicio (hoy la de la fase 6). Antes de
-correr el bloque, confirmar con el `describe` de la Fase A que el tráfico está fijado a `edupay-fase6-b0546b` al 100 %;
-así la revisión nueva no recibe tráfico sola. Si el servicio no tuviera tráfico fijado, `--no-traffic` lo evita igual.
+`<SUFIJO>` son los primeros 6 caracteres del ID de build de la imagen vigente. La revisión nueva se construye con la
+plantilla de la última revisión creada, no con la que sirve el tráfico: si ambas difieren, la imagen y las variables
+saldrían de la plantilla más reciente. Antes de correr el bloque, confirmar con el `describe` de la Fase A cuál es la
+revisión que sirve el 100 % (el 11-dic fue `edupay-aviso-e3522e`, que también era la más reciente) y que la imagen de
+esa revisión es la que se quiere desplegar. Con `--no-traffic` y el tráfico fijado a una revisión, la nueva no recibe
+tráfico sola (verificado el 11-dic: la revisión `edupay-notify-e3522e` quedó con la etiqueta `notify` y sin porcentaje).
+La bandera `--revision-suffix` en `services update` funcionó en esa ocasión.
+
+Comprobar que las tres variables quedaron en la revisión, sin imprimir las demás:
+
+```bash
+gcloud run revisions describe edupay-notify-<SUFIJO> --region $REGION --format='yaml(spec.containers[0].env)' | grep -A1 'EDUPAY_NOTIFY'
+```
+
+Y probar el endpoint en la etiqueta (`notify---<servicio>.a.run.app`) antes de la Fase E: `POST` sin token debe dar `401`
+(con el endpoint apagado daría `404`).
 
 Verificación (SOLO LECTURA):
 
@@ -140,16 +157,18 @@ Pegar la salida para tomar el nombre de la revisión nueva (`<REV_NUEVA>`).
 
 ## Fase E. Pasar el tráfico a la revisión con el endpoint (ESCRIBE EN PRODUCCIÓN)
 
-Sustituir `<REV_NUEVA>` por el nombre real. El comando de reversa vuelve a la fase 6 sin el endpoint:
+Sustituir `<REV_NUEVA>` por el nombre real (el 11-dic fue `edupay-notify-e3522e`):
 
 ```bash
 gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=<REV_NUEVA>=100
 ```
 
-Reversa inmediata (no avanzar con este; es el de regreso):
+**REVERSA: NO pegar junto con el avance.** Solo si algo falla. Vuelve a la revisión anterior, sin el endpoint (el 11-dic
+fue `edupay-aviso-e3522e`; anotarla del `describe` antes de avanzar). Es casi idéntico al avance, y pegar los dos juntos
+deja el tráfico donde estaba:
 
 ```bash
-gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=edupay-fase6-b0546b=100
+gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=<REV_ANTERIOR>=100
 ```
 
 Pruebas (SOLO LECTURA de EduPay; no escriben nada):
@@ -198,9 +217,23 @@ gcloud pubsub subscriptions describe $SUB --project=$PROJECT_ID \
 Reversa: `gcloud pubsub subscriptions delete $SUB` (los avisos que llegaran después se perderían; el respaldo del
 Scheduler cubre ese hueco).
 
-## Fase G. Respaldo con Cloud Scheduler, creado en pausa (ESCRIBE EN PRODUCCIÓN)
+## Fase G. Respaldo con Cloud Scheduler (ESCRIBE EN PRODUCCIÓN)
 
-Un Job por escuela (hoy una). Se crea pausado: se prueba una vez a mano y después se reanuda.
+Un Job por escuela (hoy una). Se crea pausado para revisar su configuración antes de que llame a EduPay.
+**Un trabajo pausado no se puede ejecutar a mano**: `gcloud scheduler jobs run` responde
+`FAILED_PRECONDITION: Job.state must be ENABLED for RunJob`. La prueba es, por tanto, reanudar y ejecutar una vez
+(pasos siguientes); desde que se reanuda, el trabajo queda activo cada 15 minutos. `jobs update` conserva el estado
+`PAUSED`.
+
+La clave de la escuela (`ID_ESCUELA`) **no se transcribe de una captura de pantalla**: la `l` minúscula y la `I`
+mayúscula, entre otras, se confunden. Se copia como texto, y antes de crear el trabajo se confirma que existe con una
+consulta de igualdad en la base (debe devolver la fila):
+
+```sql
+SELECT id FROM tenants WHERE firebase_id_escuela = '<la clave>';
+```
+
+Una comprobación contra una transcripción propia (por ejemplo, comparar el hex con el que uno mismo leyó) no prueba nada.
 
 ```bash
 gcloud scheduler jobs create http $JOB --project=$PROJECT_ID --location=$REGION \
@@ -214,9 +247,15 @@ gcloud scheduler jobs create http $JOB --project=$PROJECT_ID --location=$REGION 
 gcloud scheduler jobs pause $JOB --project=$PROJECT_ID --location=$REGION
 ```
 
-Prueba manual (una corrida real de sincronización, `apply`, con los límites de seguridad activos):
+Antes de reanudar, correr el simulacro del Job del puente (SOLO LECTURA, comandos en
+[SINCRONIZACION-IMAGEN-COMANDOS.md](SINCRONIZACION-IMAGEN-COMANDOS.md), bloque 7) para ver los pendientes. Con todo en 0,
+la primera corrida solo deja su fila de auditoría; con cambios explicables, hacer antes un respaldo.
+
+Prueba manual (reanuda el trabajo y hace una corrida real de sincronización, `apply`, con los límites de seguridad
+activos). Desde aquí el trabajo queda activo:
 
 ```bash
+gcloud scheduler jobs resume $JOB --project=$PROJECT_ID --location=$REGION
 gcloud scheduler jobs run $JOB --project=$PROJECT_ID --location=$REGION
 ```
 
@@ -238,13 +277,13 @@ WHERE action IN ('firebase_bridge.sync', 'firebase_bridge.sync_aborted')
 ORDER BY created_at DESC LIMIT 5;
 ```
 
-Si todo está bien, reanudar el respaldo:
+Un `GET` desde un navegador a esa ruta aparece en los registros con 404: la ruta solo existe para `POST`, no es un fallo.
+
+**Reversa del Scheduler: NO pegar junto con lo anterior.** Solo si algo falla (detiene las llamadas automáticas):
 
 ```bash
-gcloud scheduler jobs resume $JOB --project=$PROJECT_ID --location=$REGION
+gcloud scheduler jobs pause $JOB --project=$PROJECT_ID --location=$REGION
 ```
-
-Reversa: `gcloud scheduler jobs pause $JOB ...`.
 
 ## Fase H. Alertas (ESCRIBE EN PRODUCCIÓN; correo de destino por definir)
 
@@ -287,4 +326,6 @@ En orden de menor a mayor impacto:
 2. Dejar de recibir avisos del tema: `gcloud pubsub subscriptions delete $SUB --project=$PROJECT_ID`
 3. Apagar el endpoint sin desplegar código: `gcloud run services update $SERVICE --region $REGION --update-env-vars=EDUPAY_NOTIFY_ENABLED=false`
    (crea una revisión; el endpoint responde 404).
-4. Volver a la revisión anterior: `gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=edupay-fase6-b0546b=100`
+4. Volver a la revisión anterior, sin el endpoint: `gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=edupay-aviso-e3522e=100`
+   (esa revisión trae el código de aviso pero con el endpoint apagado; `edupay-fase6-b0546b` no trae ni el aviso de
+   Cargos ni `GET /api/admin/sync-status`). Pausar antes el respaldo (paso 1) para que el Scheduler no reciba 404.

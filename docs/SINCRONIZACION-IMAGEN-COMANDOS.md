@@ -6,16 +6,18 @@ Cloud Build, revisión sin tráfico, pruebas de humo, y solo después tráfico.
 
 ## Qué incluye la imagen nueva
 
-Código hasta `c984a96` (las confirmaciones posteriores solo tocan documentación): endpoint
+Código del commit que Karla sube con el texto nuevo del aviso (`<COMMIT>` en el bloque 2; incluye `c984a96` y el cambio de
+`sync-status-banner.tsx` y `client/src/lib/sync-age.ts`): endpoint
 `POST /api/internal/bridge/notify`, espera de candado de la sincronización, `GET /api/admin/sync-status`, aviso de
 frescura en Cargos y bloqueo opcional de cargos. Todo apagado por defecto salvo dos cosas visibles:
 
 1. **El aviso ámbar de Cargos aparecerá solo.** `GET /api/admin/sync-status` calcula la frescura desde la última fila
    `firebase_bridge.sync` de la auditoría. Hoy las sincronizaciones son manuales (la última, el 11-dic a las 14:45 UTC),
-   así que 60 minutos después de cada una Cargos mostraría "datos desactualizados". Es verdad, pero es ruido mientras
-   no exista la sincronización automática. Recomendación: desplegar con `SYNC_STALE_MINUTES=10080` (7 días) y quitar la
-   variable cuando el Scheduler y el aviso por evento estén funcionando. El bloque 4 la incluye; si prefieres ver el
-   aviso real desde el primer día, quita esa línea.
+   así que 60 minutos después de cada una Cargos mostrará "datos desactualizados". Decisión de Karla (11-dic-2026): se
+   deja el aviso real desde el primer día, sin umbral temporal (`SYNC_STALE_MINUTES` sin definir, 60 minutos). Es un
+   aviso verdadero y desaparece solo cuando exista una sincronización reciente: tras un apply manual o, más adelante,
+   con el aviso por evento y el Scheduler. Si en algún momento molesta, se puede subir el umbral con
+   `--update-env-vars=SYNC_STALE_MINUTES=<minutos>`.
 2. **Una consulta más a la auditoría** cada 60 s por navegador con Cargos abierto (la del aviso). Es una consulta
    agregada, de lectura.
 
@@ -54,14 +56,16 @@ En Cloud Shell, en una carpeta nueva (no reutilizar `edupay-build` ni `edupay-ch
 cd ~
 git clone --branch puente-firebase https://github.com/Rodrigo-RP/EduPay.git edupay-build-aviso
 cd edupay-build-aviso
-git checkout fe2d8bb
+git checkout <COMMIT>
 git log -1 --oneline
 git status --short | wc -l
 git merge-base --is-ancestor c984a96 HEAD && echo "OK: incluye c984a96 (endpoint de aviso)" || echo "DETENER: no incluye el endpoint"
 test -f server/routes/bridge-notify.ts && echo "OK: existe bridge-notify.ts" || echo "DETENER: falta bridge-notify.ts"
+test -f client/src/lib/sync-age.ts && echo "OK: existe sync-age.ts (texto nuevo del aviso)" || echo "DETENER: falta sync-age.ts"
 ```
 
-Esperado: `git log -1` dice `fe2d8bb ...`, `git status` cuenta 0 líneas, y los dos `OK`. Si algo dice `DETENER`, no
+Esperado: `git log -1` dice el hash de `<COMMIT>` (el que Karla ve en su `git log -1` local tras hacer push), `git status`
+cuenta 0 líneas, y los tres `OK`. Si algo dice `DETENER`, no
 construir. `gcloud builds submit` sube la carpeta tal cual está: por eso se usa un clon limpio y una confirmación
 fija, no la carpeta de trabajo de siempre.
 
@@ -90,13 +94,11 @@ Sustituir `<BUILD_ID>` por el ID del bloque 3 y `<SUFIJO>` por sus primeros 6 ca
 export BUILD_ID=<BUILD_ID>
 gcloud run deploy $SERVICE --region $REGION --project $PROJECT_ID \
   --image=us-central1-docker.pkg.dev/edupay-514413/edupay/app:${BUILD_ID} \
-  --no-traffic --tag=aviso --revision-suffix=aviso-<SUFIJO> \
-  --update-env-vars=SYNC_STALE_MINUTES=10080
+  --no-traffic --tag=aviso --revision-suffix=aviso-<SUFIJO>
 ```
 
 `gcloud run deploy` sobre un servicio existente conserva variables, secretos y la conexión a Cloud SQL, y solo cambia
-la imagen y lo que se indica. `SYNC_STALE_MINUTES=10080` es la recomendación del apartado 1 de este documento; quitar
-la línea si se quiere ver el aviso real desde el principio.
+la imagen y lo que se indica. No se define `SYNC_STALE_MINUTES`: rige el umbral por defecto de 60 minutos.
 
 Verificación (SOLO LECTURA):
 
@@ -152,8 +154,9 @@ Reversa inmediata (el nombre es el del bloque 1: la revisión que servía el 100
 gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=edupay-fase6-b0546b=100
 ```
 
-Revisar dos veces antes de pegar: ya ocurrió que se ejecutó la reversa en lugar del avance. El avance lleva
-`edupay-aviso-<SUFIJO>`; la reversa, `edupay-fase6-b0546b`.
+Antes de pegar, comprobar el nombre: el avance lleva `edupay-aviso-<SUFIJO>` y la reversa `edupay-fase6-b0546b`. Los dos
+comandos son casi idénticos (solo cambia el nombre de la revisión), así que es fácil confundirlos; después de
+ejecutar el avance, el `describe` del bloque 4 debe mostrar la revisión `aviso` al 100 %.
 
 Pruebas con el servicio principal (SOLO LECTURA):
 
@@ -163,8 +166,10 @@ curl -s -o /dev/null -w "raiz: %{http_code}\n" "$SERVICE_URL/"
 curl -s -o /dev/null -w "sync-status sin token: %{http_code}\n" "$SERVICE_URL/api/admin/sync-status"
 ```
 
-Luego, a mano y con una sesión normal: abrir Cargos y comprobar que carga igual que antes y, con
-`SYNC_STALE_MINUTES=10080`, que no aparece el aviso ámbar.
+Luego, a mano y con una sesión normal: abrir Cargos y comprobar que carga igual que antes. El aviso ámbar de "datos desactualizados" puede aparecer si la última
+sincronización exitosa tiene más de 60 minutos (la del apply del 11-dic ya los superó): es el comportamiento esperado,
+no un fallo. En el servicio, `GET /api/admin/sync-status` con una sesión de administrador devuelve el estado
+(`al_dia`, `desactualizado`, `abortado` o `sin_datos`).
 
 ## 7. El Job del puente a la misma imagen (ESCRIBE EN PRODUCCIÓN)
 
@@ -195,8 +200,7 @@ explicables que haya hecho el Dashboard). Reversa del Job: `gcloud run jobs upda
 ## 8. Después
 
 - Seguir con las Fases A a G de [SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md); la Fase D
-  crea otra revisión que enciende el endpoint con las variables `EDUPAY_NOTIFY_*`. El `SYNC_STALE_MINUTES=10080` de este
-  documento se conserva en esa revisión y se quita cuando el aviso por evento y el Scheduler estén funcionando:
-  `gcloud run services update $SERVICE --region $REGION --remove-env-vars=SYNC_STALE_MINUTES` (genera una revisión).
+  crea otra revisión que enciende el endpoint con las variables `EDUPAY_NOTIFY_*`. Con el aviso por evento y el Scheduler
+  funcionando, el aviso de Cargos debe volver a `al_dia` solo.
 - Anotar en la memoria del proyecto el ID de build, el nombre de la revisión y la fecha.
 - Si tras el bloque 6 algo falla en producción, aplicar la reversa del bloque 6 primero y diagnosticar después.

@@ -1,12 +1,13 @@
 # Comandos de Cloud Shell: imagen de EduPay con el endpoint de aviso
 
-Estado: **preparados, no ejecutados**. Es el requisito 3 de la Fase 0 de
+Estado: **ejecutados el 11-dic-2026** (build `e3522e38-c06c-477b-bc27-08fc4e33546d`, revisión `edupay-aviso-e3522e` al 100 %,
+Job en la misma imagen). Se conservan como referencia para la próxima imagen. Es el requisito 3 de la Fase 0 de
 [SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md). Sigue el mismo flujo que la fase 6:
 Cloud Build, revisión sin tráfico, pruebas de humo, y solo después tráfico.
 
 ## Qué incluye la imagen nueva
 
-Código del commit que Karla sube con el texto nuevo del aviso (`<COMMIT>` en el bloque 2; incluye `c984a96` y el cambio de
+Código del commit `839cb07` (incluye `c984a96` y el cambio de
 `sync-status-banner.tsx` y `client/src/lib/sync-age.ts`): endpoint
 `POST /api/internal/bridge/notify`, espera de candado de la sincronización, `GET /api/admin/sync-status`, aviso de
 frescura en Cargos y bloqueo opcional de cargos. Todo apagado por defecto salvo dos cosas visibles:
@@ -56,7 +57,7 @@ En Cloud Shell, en una carpeta nueva (no reutilizar `edupay-build` ni `edupay-ch
 cd ~
 git clone --branch puente-firebase https://github.com/Rodrigo-RP/EduPay.git edupay-build-aviso
 cd edupay-build-aviso
-git checkout <COMMIT>
+git checkout 839cb07
 git log -1 --oneline
 git status --short | wc -l
 git merge-base --is-ancestor c984a96 HEAD && echo "OK: incluye c984a96 (endpoint de aviso)" || echo "DETENER: no incluye el endpoint"
@@ -64,8 +65,8 @@ test -f server/routes/bridge-notify.ts && echo "OK: existe bridge-notify.ts" || 
 test -f client/src/lib/sync-age.ts && echo "OK: existe sync-age.ts (texto nuevo del aviso)" || echo "DETENER: falta sync-age.ts"
 ```
 
-Esperado: `git log -1` dice el hash de `<COMMIT>` (el que Karla ve en su `git log -1` local tras hacer push), `git status`
-cuenta 0 líneas, y los tres `OK`. Si algo dice `DETENER`, no
+Esperado: `git log -1` dice `839cb07` (para una imagen futura, sustituir por el hash que se ve en `git log -1` local tras
+hacer push), `git status` cuenta 0 líneas, y los tres `OK`. Si algo dice `DETENER`, no
 construir. `gcloud builds submit` sube la carpeta tal cual está: por eso se usa un clon limpio y una confirmación
 fija, no la carpeta de trabajo de siempre.
 
@@ -148,15 +149,14 @@ Si algún resultado no coincide, **no mover el tráfico** y pegar la salida.
 gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=edupay-aviso-<SUFIJO>=100
 ```
 
-Reversa inmediata (el nombre es el del bloque 1: la revisión que servía el 100 %):
+Después del avance, el `describe` del bloque 4 debe mostrar la revisión `aviso` al 100 %.
+
+**REVERSA: NO pegar junto con el avance.** Solo si algo falla; el nombre es el del bloque 1 (la revisión que servía el
+100 %). Es casi idéntico al avance (solo cambia la revisión), y pegar los dos juntos deja el tráfico donde estaba:
 
 ```bash
 gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=edupay-fase6-b0546b=100
 ```
-
-Antes de pegar, comprobar el nombre: el avance lleva `edupay-aviso-<SUFIJO>` y la reversa `edupay-fase6-b0546b`. Los dos
-comandos son casi idénticos (solo cambia el nombre de la revisión), así que es fácil confundirlos; después de
-ejecutar el avance, el `describe` del bloque 4 debe mostrar la revisión `aviso` al 100 %.
 
 Pruebas con el servicio principal (SOLO LECTURA):
 
@@ -195,7 +195,13 @@ gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_nam
 ```
 
 Esperado: `"modo": "dry-run (no se escribió nada)"`, `guards.ok: true` y los pendientes en 0 (o solo cambios
-explicables que haya hecho el Dashboard). Reversa del Job: `gcloud run jobs update $PUENTE_JOB --region $REGION --image "$PREV_IMAGE"`.
+explicables que haya hecho el Dashboard).
+
+**REVERSA DEL JOB: NO pegar junto con el avance.** Solo si algo falla (deja el Job en la imagen anterior):
+
+```bash
+gcloud run jobs update $PUENTE_JOB --region $REGION --image "$PREV_IMAGE"
+```
 
 ## 8. Después
 

@@ -196,6 +196,30 @@ describe("Tutores del Dashboard: bloqueo de campos (texto del código)", () => {
     expect(vacio.guardianUpdates[0].fields).toEqual({ celular: "4425550000" });
   });
 
+  it("TD-18: los teléfonos con formato (espacios, guiones, paréntesis) se comparan por sus dígitos", () => {
+    // Mismo número escrito distinto: no es cambio ni conflicto, en cualquier sentido.
+    for (const [local, dashboard] of [
+      ["442 123 4567", "4421234567"],
+      ["(442) 123-4567", "4421234567"],
+      ["4421234567", "442-123-4567"],
+      ["+52 (442) 123 4567", "4421234567"],
+    ] as const) {
+      const plan = planFirebaseSync(payload([tutor("t1", { telefono: dashboard })]), enlazado(current({ celular: local })));
+      expect(plan.guardianUpdates, `${local} vs ${dashboard}`).toEqual([]);
+      expect(plan.report.warnings.telefonoTutorDistinto, `${local} vs ${dashboard}`).toBe(0);
+    }
+    // Un número realmente distinto, aunque tenga formato, sigue contando como conflicto.
+    const distinto = planFirebaseSync(payload([tutor("t1", { telefono: "442 555 0000" })]), enlazado(current({ celular: "(442) 123-4567" })));
+    expect(distinto.guardianUpdates[0].fields).toHaveProperty("celular_dashboard");
+    expect(distinto.report.warnings.telefonoTutorDistinto).toBe(1);
+    // Al coincidir (con formato distinto) el celular guardado aparte se limpia.
+    const coincide = planFirebaseSync(
+      payload([tutor("t1", { telefono: "442 123 4567" })]),
+      enlazado(current({ celular: "(442) 123-4567", celularDashboard: "4425550000" })),
+    );
+    expect(coincide.guardianUpdates[0].fields).toEqual({ celular_dashboard: null });
+  });
+
   it("TD-17: el endpoint que resuelve el celular filtra por escuela y campus, valida la acción y exige permiso de familias", () => {
     const src = read("server/routes/admin.ts");
     const bloque = src.slice(src.indexOf("/celular-dashboard\""));

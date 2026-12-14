@@ -406,7 +406,7 @@ function readTipoTutor(raw: string | null | undefined): { value: "padre" | "madr
 }
 
 /** Últimos diez dígitos de un teléfono: sirve para no tratar +52 7757716625 y 7757716625 como valores distintos. */
-const phoneDigits = (v: string | null | undefined): string => clean(v).replace(/D/g, "").slice(-10);
+const phoneDigits = (v: string | null | undefined): string => clean(v).replace(/\D/g, "").slice(-10);
 
 function readEmail(raw: string | null | undefined): { value: string | null; invalid: boolean } {
   const v = clean(raw).toLowerCase();

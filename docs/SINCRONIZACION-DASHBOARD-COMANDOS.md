@@ -185,7 +185,9 @@ Esperado: `sin token: 401` o `403` (nunca 200 ni 204), `raiz: 200`, `sso config:
 
 ## Fase F. Suscripción push con OIDC y mensajes muertos (ESCRIBE EN PRODUCCIÓN)
 
-Se crea después del endpoint para que no haya mensajes que lleguen a un servicio apagado.
+Se crea después del endpoint para que no haya mensajes que lleguen a un servicio apagado. Los comandos vigentes, ajustados
+al estado real de producción (temas, permisos, suscripción, pruebas sin el Dashboard y reversa), están en
+[SINCRONIZACION-PUBSUB-COMANDOS.md](SINCRONIZACION-PUBSUB-COMANDOS.md); este bloque queda como referencia del diseño.
 
 ```bash
 gcloud pubsub subscriptions create $SUB --project=$PROJECT_ID --topic=$TOPIC \

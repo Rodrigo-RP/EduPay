@@ -593,3 +593,79 @@ describe("normalizeCct", () => {
     expect(normalizeCct("abc")).toBeNull();
   });
 });
+
+describe("Lista de ausentes del puente (solo lectura: se listan uids, no se borra ni se desactiva nada)", () => {
+  const student = (studentId: number) => ({ studentId, campusId: 3, nivel: "primaria", grado: "4to.", grupo: "A", turno: "Matutino", status: "activo", familyId: 5 });
+  const staffRow = { nombreCompleto: "X", email: null, rolDashboard: null, departamento: null, registroSep: [], estado: "activo" };
+
+  it("AB-01: lista los alumnos de EduPay que el puente ya no trae, en orden, y el conteo sale de la misma lista", () => {
+    const state = local({
+      studentByUid: new Map([["a9", student(19)], ["a2", student(12)], ["a1", student(11)]]),
+      guardianByUid: new Map([["t1", { guardianId: 21, email: "t1@correo.mx" }]]),
+      existingLinks: new Set(["11:21"]),
+    });
+    const plan = planFirebaseSync(payload({ alumnos: [alumno("a1")], vinculos: [vinculo("t1", "a1")] }), state);
+    expect(plan.absent.alumnos).toEqual(["a2", "a9"]);
+    expect(plan.report.warnings.alumnosLocalesAusentesEnPuente).toBe(2);
+  });
+
+  it("AB-02: lista el vínculo alumno-tutor que EduPay tiene y el puente ya no declara; ignora vínculos con un extremo sin enlazar", () => {
+    const state = local({
+      studentByUid: new Map([["a1", student(11)], ["a2", student(12)]]),
+      guardianByUid: new Map([["t1", { guardianId: 21, email: "t1@correo.mx" }]]),
+      // 12:99 apunta a un tutor que no está enlazado a Firebase: no es un vínculo ausente del puente.
+      existingLinks: new Set(["11:21", "12:21", "12:99"]),
+    });
+    const plan = planFirebaseSync(payload({ vinculos: [vinculo("t1", "a1")] }), state);
+    expect(plan.absent.vinculos).toEqual([{ alumnoUid: "a2", tutorUid: "t1" }]);
+    expect(plan.report.warnings.vinculosLocalesAusentesEnPuente).toBe(1);
+  });
+
+  it("AB-03: lista el personal local que el puente ya no trae", () => {
+    const state = local({ staffByUid: new Map([["p1", staffRow], ["gone", staffRow], ["alsogone", staffRow]]) });
+    const plan = planFirebaseSync(payload({ personal: [personal("p1")] }), state);
+    expect(plan.absent.personal).toEqual(["alsogone", "gone"]);
+    expect(plan.report.warnings.personalLocalAusenteEnPuente).toBe(2);
+  });
+
+  it("AB-04: el orden no depende del orden en que EduPay devuelva los datos", () => {
+    const rows = ["a3", "a1", "a2"];
+    const mk = (order: string[]) => local({ studentByUid: new Map(order.map((uid, i) => [uid, student(30 + i)] as const)) });
+    const p = payload({ alumnos: [], tutores: [], vinculos: [] });
+    expect(planFirebaseSync(p, mk(rows)).absent.alumnos).toEqual(["a1", "a2", "a3"]);
+    expect(planFirebaseSync(p, mk([...rows].reverse())).absent.alumnos).toEqual(["a1", "a2", "a3"]);
+  });
+
+  it("AB-05: solo trae uids; sin nombres, correos ni CURP", () => {
+    const state = local({
+      studentByUid: new Map([["a1", student(11)]]),
+      guardianByUid: new Map([["t1", { guardianId: 21, email: "t1@correo.mx" }]]),
+      existingLinks: new Set(["11:21"]),
+      staffByUid: new Map([["p1", { ...staffRow, nombreCompleto: "Nombre Real", email: "p1@escuela.mx" }]]),
+    });
+    const plan = planFirebaseSync(payload({ alumnos: [], tutores: [], vinculos: [], personal: [] }), state);
+    // El vínculo 11:21 también falta: sus dos extremos están enlazados en EduPay y el puente vacío ya no lo declara.
+    expect(plan.absent).toEqual({ alumnos: ["a1"], vinculos: [{ alumnoUid: "a1", tutorUid: "t1" }], personal: ["p1"] });
+    const texto = JSON.stringify(plan.absent);
+    expect(texto).not.toContain("Nombre Real");
+    expect(texto).not.toContain("@");
+  });
+
+  it("AB-06: sin escuela habilitada o sin ausentes, las listas quedan vacías y los conteos en cero", () => {
+    const sinEscuela = planFirebaseSync(payload(), local({ firebaseIdEscuela: null, studentByUid: new Map([["a1", student(11)]]) }));
+    expect(sinEscuela.absent).toEqual({ alumnos: [], vinculos: [], personal: [] });
+    expect(sinEscuela.report.warnings.alumnosLocalesAusentesEnPuente).toBe(0);
+    const todoPresente = planFirebaseSync(payload({ alumnos: [alumno("a1")], vinculos: [] }), local({ studentByUid: new Map([["a1", student(11)]]) }));
+    expect(todoPresente.absent).toEqual({ alumnos: [], vinculos: [], personal: [] });
+  });
+
+  it("AB-07: el simulacro entrega la lista y una corrida real no la devuelve", async () => {
+    const dry = fakeDb();
+    const seco = await runFirebaseSync({ db: dry.db, tenantId: 8, payload: payload(), apply: false });
+    expect(seco.absent).toEqual({ alumnos: [], vinculos: [], personal: [] });
+    expect(dry.calls.some((c) => /^(INSERT|UPDATE|DELETE)/.test(c))).toBe(false);
+    const real = fakeDb();
+    const aplicado = await runFirebaseSync({ db: real.db, tenantId: 8, payload: payload(), apply: true });
+    expect(aplicado.absent).toBeUndefined();
+  });
+});

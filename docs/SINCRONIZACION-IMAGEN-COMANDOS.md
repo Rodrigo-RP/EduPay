@@ -203,7 +203,43 @@ explicables que haya hecho el Dashboard).
 gcloud run jobs update $PUENTE_JOB --region $REGION --image "$PREV_IMAGE"
 ```
 
-## 8. Después
+## 8. Listar los uids ausentes del puente (SOLO LECTURA de EduPay; imagen con `--listar-ausentes`)
+
+Disponible solo en una imagen construida con el commit que agrega la bandera `--listar-ausentes` (el código está en el
+repo, pendiente de commit y de imagen nueva: la de producción del 11-dic **no** la trae; esa misma imagen nueva trae
+también la corrección de `phoneDigits`). Hacerlo después del bloque 7 de esa imagen.
+
+Corre el Job en simulacro con una bandera más, **solo en esa ejecución** (el Job no cambia; el mismo mecanismo de
+`--args` que se usó en el apply del 11-dic):
+
+```bash
+ARGS_ACTUALES=$(gcloud run jobs describe $PUENTE_JOB --region $REGION --format='value(spec.template.spec.template.spec.containers[0].args)')
+export LISTAR_ARGS="$(echo "$ARGS_ACTUALES" | tr ';' ','),--listar-ausentes"
+echo "ARGS actuales   : $ARGS_ACTUALES"
+echo "ARGS del listado: $LISTAR_ARGS"
+case "$LISTAR_ARGS" in *--apply*|*--allow-mass-changes*) echo "DETENER: trae --apply o --allow-mass-changes";; *--tenant=*,--listar-ausentes) echo "OK: argumentos correctos";; *) echo "DETENER: los argumentos no tienen la forma esperada";; esac
+```
+
+Solo si dice `OK: argumentos correctos`:
+
+```bash
+gcloud run jobs execute $PUENTE_JOB --region $REGION --args="$LISTAR_ARGS" --wait
+gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"$PUENTE_JOB\"" \
+  --project=$PROJECT_ID --order=desc --freshness=10m --limit=100 --format="value(textPayload)" \
+  | grep -E 'sync:ausentes|"modo"|AusentesEnPuente|AusenteEnPuente' | head -10
+```
+
+Esperado: `"modo": "dry-run (no se escribió nada)"` y una línea
+`[sync:ausentes] {"alumnos":[...],"vinculos":[{"alumnoUid":"...","tutorUid":"..."}],"personal":[...]}` cuyas longitudes
+coinciden con los avisos `alumnosLocalesAusentesEnPuente`, `vinculosLocalesAusentesEnPuente` y
+`personalLocalAusenteEnPuente` del mismo reporte. El JSON que sigue a `[sync:ausentes] ` es el contenido de
+`ausentes.json` que pide el script `diagnosticarAusentesPuente.js` del Dashboard (mismas claves: `alumnos`,
+`vinculos` con `alumnoUid` y `tutorUid`, y `personal`).
+
+Solo trae uids (identificadores opacos de Firebase), sin nombres, correos ni CURP. Aun así queda en los registros del Job:
+compartirlo solo con el equipo del Dashboard. Si el comando rechaza `--args`, no reintentar: avisar.
+
+## 9. Después
 
 - Seguir con las Fases A a G de [SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md); la Fase D
   crea otra revisión que enciende el endpoint con las variables `EDUPAY_NOTIFY_*`. Con el aviso por evento y el Scheduler

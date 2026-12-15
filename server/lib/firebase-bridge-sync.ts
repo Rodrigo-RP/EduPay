@@ -14,7 +14,7 @@ import { enqueueAuditLog, type AuditLogPayload } from "../audit-retry";
 import { publishDataChange } from "./realtime-bus";
 import {
   planFirebaseSync, studentKey,
-  type BridgePayload, type LocalState, type LocalStaffCandidate, type LocalLinkedUser, type LocalStudent, type LocalGuardianData, type SyncGuards, type SyncPlan, type SyncReport,
+  type BridgePayload, type LocalState, type LocalStaffCandidate, type LocalLinkedUser, type LocalStudent, type LocalGuardianData, type SyncGuards, type SyncPlan, type SyncReport, type AbsentFromBridge,
 } from "./firebase-bridge-plan";
 
 /** La corrida supera los límites de cambios masivos: no se escribió nada. Hay que revisar y aplicar a mano. */
@@ -245,7 +245,12 @@ export interface RunSyncOptions {
   waitForLockMs?: number;
 }
 
-export interface RunSyncResult { applied: boolean; report: SyncReport }
+export interface RunSyncResult {
+  applied: boolean;
+  report: SyncReport;
+  /** Uids ausentes del puente. Solo en simulacro (apply = false), para que el script los imprima si se pide. */
+  absent?: AbsentFromBridge;
+}
 
 const LOCK_POLL_MS = 250;
 
@@ -258,9 +263,10 @@ export async function runFirebaseSync({ db, tenantId, payload, apply, allowMassC
     if (!apply) {
       await client.query("BEGIN READ ONLY");
       const local = await loadLocalState(client, tenantId);
-      report = planFirebaseSync(payload, local).report;
+      const dryPlan = planFirebaseSync(payload, local);
+      report = dryPlan.report;
       await client.query("ROLLBACK");
-      return { applied: false, report };
+      return { applied: false, report, absent: dryPlan.absent };
     }
     await client.query("BEGIN");
     // Con una corrida cada pocos minutos, esperar el candado acumularía corridas: por defecto, si está ocupado se omite esta.

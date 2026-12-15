@@ -4,13 +4,16 @@
  *   npm run sync:firebase-bridge -- --tenant=<id>                          dry-run: solo SELECT, imprime el reporte
  *   npm run sync:firebase-bridge -- --tenant=<id> --apply --confirm-tenant=<id>   escribe (una transacción)
  *   ... --apply --confirm-tenant=<id> --allow-mass-changes   solo manual y revisada: permite superar los límites de cambios masivos
+ *   npm run sync:firebase-bridge -- --tenant=<id> --listar-ausentes   dry-run que además imprime los uids de EduPay que el
+ *                                                                     puente ya no trae (una línea `[sync:ausentes] {json}`)
  *
  * Si la corrida supera los límites de cambios masivos se ABORTA sin escribir y termina con código 1 (línea
  * `[sync:abortado]` en stderr, severidad ERROR en Cloud Logging). Si ya hay otra corrida en curso, se omite
  * (`[sync:omitida]`, código 0).
  *
  * Variables: DATABASE_URL, EDUPAY_BRIDGE_URL y, fuera de Google Cloud, EDUPAY_BRIDGE_SA_KEY (JSON de la cuenta de
- * servicio). Contrato y pasos: docs/SINCRONIZACION-DASHBOARD.md. El reporte solo trae conteos, nunca datos personales.
+ * servicio). Contrato y pasos: docs/SINCRONIZACION-DASHBOARD.md. El reporte solo trae conteos, nunca datos personales;
+ * con --listar-ausentes se imprimen además uids (identificadores opacos de Firebase, sin nombres, correos ni CURP).
  * Aplicar contra una base real exige autorización explícita del dueño (CLAUDE.md).
  */
 import { pool } from "../db";
@@ -36,8 +39,11 @@ async function main() {
   const payload = await fetchBridgePayload(bridgeOptionsFromEnv(), idEscuela);
   const allowMassChanges = arg("allow-mass-changes") === "true";
   if (allowMassChanges && !apply) throw new Error("--allow-mass-changes solo tiene sentido con --apply.");
+  const listarAusentes = arg("listar-ausentes") === "true";
+  if (listarAusentes && apply) throw new Error("--listar-ausentes solo se usa en simulacro (sin --apply).");
   const result = await runFirebaseSync({ db: pool, tenantId, payload, apply, allowMassChanges });
   console.log(JSON.stringify({ modo: result.applied ? "aplicado" : "dry-run (no se escribió nada)", tenantId, reporte: result.report }, null, 2));
+  if (listarAusentes && result.absent) console.log(`[sync:ausentes] ${JSON.stringify(result.absent)}`);
   // En simulacro no se aborta (no escribe nada), pero el reporte ya trae `guards`; un aviso facilita ver el problema en los registros.
   if (!result.report.guards.ok) console.error(`[sync:aviso] Esta corrida superaría los límites de seguridad: ${result.report.guards.violations.join(" ")}`);
 }

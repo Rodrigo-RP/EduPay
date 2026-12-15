@@ -340,6 +340,17 @@ export type WarningKey =
 /** guardians.celular y guardians.telefono_casa_oficina son varchar(20). */
 export const PHONE_MAX_LENGTH = 20;
 
+/**
+ * Uids de EduPay que el puente ya no trae. Solo se LISTAN para que alguien averigüe por qué faltan: nunca se borra ni se
+ * desactiva nada por esta causa. Los conteos de `warnings` salen de estas mismas listas.
+ */
+export interface AbsentFromBridge {
+  alumnos: string[];
+  /** Pares alumno-tutor (uids) que EduPay tiene vinculados y que el puente ya no declara. */
+  vinculos: Array<{ alumnoUid: string; tutorUid: string }>;
+  personal: string[];
+}
+
 export interface SyncPlan {
   tenantId: number;
   studentCreates: StudentCreate[];
@@ -353,6 +364,8 @@ export interface SyncPlan {
   staffUpserts: StaffCandidateUpsert[];
   /** Usuarios de EduPay a desactivar por baja explícita en el Dashboard (nunca superadmins, nunca por ausencia). */
   userDeactivations: UserDeactivation[];
+  /** Lo que EduPay tiene y el puente ya no trae (solo informativo). */
+  absent: AbsentFromBridge;
   report: SyncReport;
 }
 
@@ -444,7 +457,7 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
   const warnings = emptyWarnings();
   const empty = (): SyncPlan => ({
     tenantId: local.tenantId, studentCreates: [], studentUpdates: [], guardianCreates: [], guardianUpdates: [], families: [], links: [], staffUpserts: [],
-    userDeactivations: [],
+    userDeactivations: [], absent: { alumnos: [], vinculos: [], personal: [] },
     report: {
       generadoEn: payload.generadoEn, studentsToCreate: 0, studentsToUpdate: 0, studentsBaja: 0, studentsPersonalDataToFill: 0, guardiansToCreate: 0, guardiansToUpdate: 0,
       linksToCreate: 0, familiesToCreate: 0, alumnosConVariosTutores: 0, staffToCreate: 0, staffToUpdate: 0, usersToDeactivate: 0,
@@ -685,18 +698,35 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
   const tutorsPerStudent = new Map<string, number>();
   for (const l of effectiveLinks) tutorsPerStudent.set(l.studentUid, (tutorsPerStudent.get(l.studentUid) ?? 0) + 1);
 
+  const absent: AbsentFromBridge = { alumnos: [], vinculos: [], personal: [] };
   const payloadStudentUids = new Set(payload.alumnos.map((a) => a.uid));
-  for (const uid of Array.from(local.studentByUid.keys())) if (!payloadStudentUids.has(uid)) warnings.alumnosLocalesAusentesEnPuente++;
+  for (const uid of Array.from(local.studentByUid.keys()).sort()) if (!payloadStudentUids.has(uid)) absent.alumnos.push(uid);
+  warnings.alumnosLocalesAusentesEnPuente = absent.alumnos.length;
   const wanted = new Set(effectiveLinks.flatMap((l) => {
     const st = local.studentByUid.get(l.studentUid); const g = local.guardianByUid.get(l.guardianUid);
     return st && g ? [`${st.studentId}:${g.guardianId}`] : [];
   }));
   const linkedStudentIds = new Set(Array.from(local.studentByUid.values()).map((s) => s.studentId));
   const linkedGuardianIds = new Set(Array.from(local.guardianByUid.values()).map((g) => g.guardianId));
+  // Id local → uid, para listar los vínculos ausentes (si un alumno o tutor tuviera dos uids, se usa el primero en orden).
+  const studentUidById = new Map<number, string>();
+  for (const uid of Array.from(local.studentByUid.keys()).sort()) {
+    const id = local.studentByUid.get(uid)!.studentId;
+    if (!studentUidById.has(id)) studentUidById.set(id, uid);
+  }
+  const guardianUidById = new Map<number, string>();
+  for (const uid of Array.from(local.guardianByUid.keys()).sort()) {
+    const id = local.guardianByUid.get(uid)!.guardianId;
+    if (!guardianUidById.has(id)) guardianUidById.set(id, uid);
+  }
   for (const key of Array.from(local.existingLinks)) {
     const [sid, gid] = key.split(":").map(Number);
-    if (linkedStudentIds.has(sid) && linkedGuardianIds.has(gid) && !wanted.has(key)) warnings.vinculosLocalesAusentesEnPuente++;
+    if (linkedStudentIds.has(sid) && linkedGuardianIds.has(gid) && !wanted.has(key)) {
+      absent.vinculos.push({ alumnoUid: studentUidById.get(sid)!, tutorUid: guardianUidById.get(gid)! });
+    }
   }
+  absent.vinculos.sort((a, b) => (a.alumnoUid + "|" + a.tutorUid).localeCompare(b.alumnoUid + "|" + b.tutorUid));
+  warnings.vinculosLocalesAusentesEnPuente = absent.vinculos.length;
 
   // 8. Personal: candidatos para que un superadministrador les asigne rol. No crea usuarios ni vínculos y no usa
   //    el rol del Dashboard para decidir nada. Un uid que ya es tutor no puede ser también personal (un uid = una persona).
@@ -742,7 +772,8 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
       || cur.departamento !== next.departamento || cur.estado !== next.estado || !sameRegistro(cur.registroSep, next.registro_sep);
     if (changed) staffUpserts.push({ ...next, isNew: false });
   }
-  for (const uid of Array.from(local.staffByUid.keys())) if (!staffSeen.has(uid)) warnings.personalLocalAusenteEnPuente++;
+  for (const uid of Array.from(local.staffByUid.keys()).sort()) if (!staffSeen.has(uid)) absent.personal.push(uid);
+  warnings.personalLocalAusenteEnPuente = absent.personal.length;
 
   // 9. Límites por corrida: solo cuentan las TRANSICIONES activo → baja de alumnos existentes (no las altas) y las desactivaciones.
   const studentsToBaja = studentUpdates.filter((u) => u.fields.status === "baja").length;
@@ -751,7 +782,7 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
   const guards = evaluateGuards({ studentsToBaja, activeStudents, usersToDeactivate: userDeactivations.length, activeLinkedUsers });
 
   return {
-    tenantId: local.tenantId, studentCreates, studentUpdates, guardianCreates, guardianUpdates, families, links: newLinks, staffUpserts, userDeactivations,
+    tenantId: local.tenantId, studentCreates, studentUpdates, guardianCreates, guardianUpdates, families, links: newLinks, staffUpserts, userDeactivations, absent,
     report: {
       generadoEn: payload.generadoEn,
       studentsToCreate: studentCreates.length,

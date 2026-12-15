@@ -358,15 +358,19 @@ gcloud run services describe $SERVICE --region $REGION --format='value(status.tr
 diff <(gcloud run revisions describe edupay-notify-e3522e --region $REGION --format='value(spec.containers[0].env[].name)' | tr ';' '\n' | sort) \
      <(gcloud run revisions describe $NUEVA --region $REGION --format='value(spec.containers[0].env[].name)' | tr ';' '\n' | sort) \
   && echo "OK: mismas variables" || echo "DETENER: las variables difieren"
-gcloud run revisions describe $NUEVA --region $REGION | grep -A1 'name: EDUPAY_NOTIFY_'
+gcloud run revisions describe $NUEVA --region $REGION --format='value(spec.containers[0].env[].name)' | tr ';' '\n' | grep -c .
+gcloud run revisions describe $NUEVA --region $REGION --format=yaml | grep -A1 'name: EDUPAY_NOTIFY_'
+gcloud run revisions describe edupay-notify-e3522e --region $REGION --format=yaml | grep -A1 'name: EDUPAY_NOTIFY_'
 ```
 
 Esperado: el 100 % sigue en `edupay-notify-e3522e`; `edupay-ausentes-<SUFIJO>` aparece con la etiqueta `ausentes` y 0 %;
-`OK: mismas variables`; y tres pares con `EDUPAY_NOTIFY_ENABLED` en `true`, `EDUPAY_NOTIFY_AUDIENCE` igual a
+`OK: mismas variables` **con un conteo mayor que 0** (si el conteo fuera 0, el `diff` compararía dos listas vacías y el
+`OK` no probaría nada); y, tanto en la revisión nueva como en la anterior, tres pares con `EDUPAY_NOTIFY_ENABLED` en `true`, `EDUPAY_NOTIFY_AUDIENCE` igual a
 `SERVICE_URL` (sin diagonal final) y `EDUPAY_NOTIFY_ALLOWED_EMAILS` con `edupay-notify-push@edupay-514413.iam.gserviceaccount.com`.
-Solo se imprimen esas tres (no son secretos). [NO VERIFICADO] La forma exacta de `spec.containers[0].env[].name` y de la
-salida YAML en tu versión de `gcloud`. Si el `diff` falla por formato y no por diferencias reales, no seguir y pegar la
-salida. Si la revisión no queda lista:
+Solo se imprimen esas tres (no son secretos). Sin `--format=yaml`, `gcloud run revisions describe` imprime un formato
+propio sin `name:` y el `grep` no encuentra nada (así pasó el 15-dic-2026). [NO VERIFICADO] La forma exacta de
+`spec.containers[0].env[].name` en tu versión de `gcloud`. Si algo sale vacío o el `diff` falla por formato y no por
+diferencias reales, no seguir y pegar la salida. Si la revisión no queda lista:
 
 ```bash
 gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.revision_name=\"${NUEVA}\" AND severity>=ERROR" \

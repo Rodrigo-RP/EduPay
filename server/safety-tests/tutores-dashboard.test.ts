@@ -220,6 +220,24 @@ describe("Tutores del Dashboard: bloqueo de campos (texto del código)", () => {
     expect(coincide.guardianUpdates[0].fields).toEqual({ celular_dashboard: null });
   });
 
+  it("TD-19: un teléfono del Dashboard sin dígitos (N/A) no se reescribe en cada corrida ni cuenta como conflicto", () => {
+    // Caso visto en producción el 15-dic-2026: EduPay ya tiene "N/A" en casa y el Dashboard manda "NO TIENE". Debe converger.
+    for (const [casaLocal, casaDashboard] of [["N/A", "NO TIENE"], ["N/A", "N/A"], ["---", "N/A"], [null, "N/A"]] as const) {
+      const plan = planFirebaseSync(payload([tutor("t1", { telefonoCasa: casaDashboard })]), enlazado(current({ telefonoCasa: casaLocal })));
+      expect(plan.guardianUpdates, `${casaLocal} vs ${casaDashboard}`).toEqual([]);
+      expect(plan.report.warnings.telefonoTutorDistinto, `${casaLocal} vs ${casaDashboard}`).toBe(0);
+    }
+    // Un valor sin dígitos tampoco desplaza un número real ni se cuenta como conflicto contra él.
+    const contraReal = planFirebaseSync(payload([tutor("t1", { telefono: "N/A" })]), enlazado(current({ celular: "4421234567" })));
+    expect(contraReal.guardianUpdates).toEqual([]);
+    expect(contraReal.report.warnings.telefonoTutorDistinto).toBe(0);
+    // Si el Dashboard ya trae un número real, sí reemplaza el "N/A" de EduPay (y una segunda corrida ya no cambia nada).
+    const llena = planFirebaseSync(payload([tutor("t1", { telefonoCasa: "442 555 0000" })]), enlazado(current({ telefonoCasa: "N/A" })));
+    expect(llena.guardianUpdates[0].fields).toEqual({ telefono_casa_oficina: "442 555 0000" });
+    const segunda = planFirebaseSync(payload([tutor("t1", { telefonoCasa: "442 555 0000" })]), enlazado(current({ telefonoCasa: "442 555 0000" })));
+    expect(segunda.guardianUpdates).toEqual([]);
+  });
+
   it("TD-17: el endpoint que resuelve el celular filtra por escuela y campus, valida la acción y exige permiso de familias", () => {
     const src = read("server/routes/admin.ts");
     const bloque = src.slice(src.indexOf("/celular-dashboard\""));

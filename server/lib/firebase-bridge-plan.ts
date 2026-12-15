@@ -671,13 +671,16 @@ export function planFirebaseSync(payload: BridgePayload, local: LocalState): Syn
       const v = orNull(incoming);
       if (!v) return;
       if (v.length > PHONE_MAX_LENGTH) { warnings.telefonoOmitidoPorLargo++; return; }
+      // Un valor sin dígitos ("N/A", "NO TIENE") no es un teléfono: ni llena ni cuenta como conflicto. Sin esta guarda, un
+      // "N/A" ya guardado se reescribía en cada corrida porque phoneDigits("N/A") es vacío (visto el 15-dic-2026: 39 tutores).
+      if (!phoneDigits(v)) return;
       if (!phoneDigits(currentValue)) fields[key] = v;
       else if (phoneDigits(v) !== phoneDigits(currentValue)) warnings.telefonoTutorDistinto++;
     };
     phoneRule(t.telefono, cur.celular, "celular");
     // Si el celular del Dashboard difiere del de EduPay se guarda aparte para que la escuela elija; si ya coincide, se limpia.
     const celDash = orNull(t.telefono);
-    if (celDash && celDash.length <= PHONE_MAX_LENGTH && phoneDigits(cur.celular)) {
+    if (celDash && celDash.length <= PHONE_MAX_LENGTH && phoneDigits(celDash) && phoneDigits(cur.celular)) {
       if (phoneDigits(celDash) !== phoneDigits(cur.celular)) {
         if (phoneDigits(cur.celularDashboard) !== phoneDigits(celDash)) fields.celular_dashboard = celDash;
       } else if (cur.celularDashboard) fields.celular_dashboard = null;

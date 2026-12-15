@@ -5,6 +5,9 @@ Job en la misma imagen). Se conservan como referencia para la próxima imagen. E
 [SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md). Sigue el mismo flujo que la fase 6:
 Cloud Build, revisión sin tráfico, pruebas de humo, y solo después tráfico.
 
+La **segunda imagen** (commit `379b4e3`: lista de uids ausentes y corrección de teléfonos) está preparada, sin
+ejecutar, al final de este documento. Los bloques 1 a 9 describen la primera imagen y **no deben pegarse** para la segunda.
+
 ## Qué incluye la imagen nueva
 
 Código del commit `839cb07` (incluye `c984a96` y el cambio de
@@ -246,3 +249,238 @@ compartirlo solo con el equipo del Dashboard. Si el comando rechaza `--args`, no
   funcionando, el aviso de Cargos debe volver a `al_dia` solo.
 - Anotar en la memoria del proyecto el ID de build, el nombre de la revisión y la fecha.
 - Si tras el bloque 6 algo falla en producción, aplicar la reversa del bloque 6 primero y diagnosticar después.
+
+---
+
+# Segunda imagen (commit `379b4e3`): preparada, no ejecutada
+
+Estado: **preparados el 15-dic-2026, no ejecutados.** Cada bloque que ESCRIBE EN PRODUCCIÓN necesita su propio
+"Autorizo..." de Karla; las reversas van en recuadros aparte y **no se pegan junto con el avance**.
+
+Qué trae respecto a la imagen que corre hoy (commit `839cb07`):
+
+- **`--listar-ausentes`** en el script del Job (bloque 8 de este documento): lista de uids de EduPay que el puente ya no
+  trae. Solo lectura.
+- **Corrección de `phoneDigits`** (commit `3137ba3`): los teléfonos con formato (`442 123 4567`) se comparan por dígitos.
+  La imagen actual quita la letra `D` en lugar de los no dígitos, así que con teléfonos con formato generaría falsos
+  `telefonoTutorDistinto` y un `celular_dashboard` espurio.
+- Sin migraciones, sin cambios de esquema y sin cambios de interfaz. CI verde del commit (corrida #159, PostgreSQL 16 y 18).
+
+Qué cambia frente a los bloques 1 a 9 de arriba, que se escribieron para la primera imagen:
+
+- El 100 % del tráfico está hoy en **`edupay-notify-e3522e`** (etiqueta `notify`, endpoint de aviso encendido), no en
+  `edupay-fase6-b0546b`. La reversa de esta imagen es `edupay-notify-e3522e`.
+- La revisión nueva debe **conservar** `EDUPAY_NOTIFY_ENABLED`, `EDUPAY_NOTIFY_AUDIENCE` y `EDUPAY_NOTIFY_ALLOWED_EMAILS`.
+  Se comprueba en el bloque D antes de mover el tráfico. Con el endpoint encendido, un `POST` sin token da **401**; un
+  **404** significaría que se perdieron las variables (la prueba de humo de la primera imagen esperaba 404: ya no aplica).
+- La etiqueta `aviso` ya está en la revisión de reversa `edupay-aviso-e3522e`: se usa la etiqueta nueva `ausentes`.
+- No hace falta respaldo adicional: la imagen no migra ni escribe datos por sí misma, y la sincronización automática ya
+  corre con los mismos topes de seguridad. El efecto de `phoneDigits` se ve en las corridas siguientes (menos avisos
+  `telefonoTutorDistinto`); si apareciera algo inesperado, la reversa del bloque F devuelve el código anterior.
+- Las variables viven solo en esa sesión de Cloud Shell: si se reabre, repetir el bloque A. Con variables vacías los comandos
+  fallan sin crear nada, pero conviene no depender de eso.
+
+## A. Variables y estado actual (SOLO LECTURA)
+
+```bash
+export PROJECT_ID=edupay-514413 REGION=us-central1 SERVICE=edupay PUENTE_JOB=edupay-sync-puente
+gcloud config set project $PROJECT_ID
+export SERVICE_URL=$(gcloud run services describe $SERVICE --region $REGION --format='value(status.url)')
+echo "SERVICE_URL=$SERVICE_URL"
+gcloud run services describe $SERVICE --region $REGION --format='value(status.traffic[].revisionName,status.traffic[].percent,status.traffic[].tag)'
+gcloud run services describe $SERVICE --region $REGION --format='value(spec.template.spec.containers[0].image)'
+gcloud run jobs describe $PUENTE_JOB --region $REGION --format='value(spec.template.spec.template.spec.containers[0].image)'
+gcloud scheduler jobs describe edupay-sync-respaldo --location=$REGION --format="yaml(state,schedule)"
+```
+
+Esperado: `SERVICE_URL=https://edupay-4ibsdri7ta-uc.a.run.app` (sin diagonal final); `edupay-notify-e3522e` al 100 % con la
+etiqueta `notify` (las demás revisiones en 0 o vacías); la imagen del servicio y la del Job son las de la primera imagen
+(build `e3522e38-c06c-477b-bc27-08fc4e33546d`); el Scheduler en `state: ENABLED`. **Anotar la imagen del Job**: es la
+reversa del bloque H. Si algo no coincide, no seguir y pegar la salida.
+
+## B. Código exacto a construir (SOLO LECTURA de Git)
+
+En una carpeta nueva (no reutilizar las de builds anteriores):
+
+```bash
+cd ~
+git clone --branch puente-firebase https://github.com/Rodrigo-RP/EduPay.git edupay-build-ausentes
+cd edupay-build-ausentes
+git checkout 379b4e3
+git log -1 --oneline
+git status --short | wc -l
+git merge-base --is-ancestor 3137ba3 HEAD && echo "OK: incluye 3137ba3 (corrección de teléfonos)" || echo "DETENER: no incluye 3137ba3"
+git merge-base --is-ancestor c984a96 HEAD && echo "OK: incluye c984a96 (endpoint de aviso)" || echo "DETENER: no incluye el endpoint"
+grep -F 'const phoneDigits' server/lib/firebase-bridge-plan.ts | grep -qF '/\D/g' && echo "OK: phoneDigits corregido" || echo "DETENER: phoneDigits sin corregir"
+grep -q 'listar-ausentes' server/scripts/sync-firebase-bridge.ts && echo "OK: trae --listar-ausentes" || echo "DETENER: falta --listar-ausentes"
+test -f cloudbuild.yaml && test -f Dockerfile && echo "OK: cloudbuild.yaml y Dockerfile" || echo "DETENER: faltan archivos de build"
+```
+
+Esperado: `git log -1` dice `379b4e3`, `git status` cuenta 0 líneas y los cinco `OK`. Si algo dice `DETENER`, no construir.
+`gcloud builds submit` sube la carpeta tal cual está: por eso se usa un clon limpio y una confirmación fija.
+
+## C. Construir la imagen (ESCRIBE EN PRODUCCIÓN: crea una imagen en Artifact Registry; no cambia el servicio)
+
+Dentro de `~/edupay-build-ausentes`:
+
+```bash
+read -rp "Clave publicable de Stripe (pk_..., la misma de siempre): " STRIPE_PK
+gcloud builds submit --config cloudbuild.yaml --substitutions=_STRIPE_PK="$STRIPE_PK"
+unset STRIPE_PK
+```
+
+La clave publicable (`pk_...`) **debe ser la misma** que usa la imagen actual, o los formularios de pago dejarían de
+funcionar. Nunca teclear una clave secreta (`sk_...`). `cloudbuild.yaml` rechaza el build si la clave no empieza con
+`pk_test_` o `pk_live_`. Al terminar, anotar el `BUILD_ID` y confirmar `STATUS: SUCCESS`:
+
+```bash
+gcloud builds list --limit=2 --format='table(id,status,createTime,images)'
+```
+
+## D. Revisión nueva sin tráfico (ESCRIBE EN PRODUCCIÓN: crea una revisión; el tráfico no cambia)
+
+Sustituir `<BUILD_ID>` por el ID del bloque C y `<SUFIJO>` por sus primeros 6 caracteres:
+
+```bash
+export BUILD_ID=<BUILD_ID>
+export SUFIJO=<SUFIJO>
+export NUEVA=edupay-ausentes-${SUFIJO}
+gcloud run deploy $SERVICE --region $REGION --project $PROJECT_ID \
+  --image=us-central1-docker.pkg.dev/edupay-514413/edupay/app:${BUILD_ID} \
+  --no-traffic --tag=ausentes --revision-suffix=ausentes-${SUFIJO}
+```
+
+`gcloud run deploy` sobre un servicio existente conserva variables, secretos y la conexión a Cloud SQL, y solo cambia la
+imagen y lo indicado. Eso es lo que hay que **comprobar**, no suponer (SOLO LECTURA):
+
+```bash
+gcloud run services describe $SERVICE --region $REGION --format='value(status.traffic[].revisionName,status.traffic[].percent,status.traffic[].tag)'
+diff <(gcloud run revisions describe edupay-notify-e3522e --region $REGION --format='value(spec.containers[0].env[].name)' | tr ';' '\n' | sort) \
+     <(gcloud run revisions describe $NUEVA --region $REGION --format='value(spec.containers[0].env[].name)' | tr ';' '\n' | sort) \
+  && echo "OK: mismas variables" || echo "DETENER: las variables difieren"
+gcloud run revisions describe $NUEVA --region $REGION | grep -A1 'name: EDUPAY_NOTIFY_'
+```
+
+Esperado: el 100 % sigue en `edupay-notify-e3522e`; `edupay-ausentes-<SUFIJO>` aparece con la etiqueta `ausentes` y 0 %;
+`OK: mismas variables`; y tres pares con `EDUPAY_NOTIFY_ENABLED` en `true`, `EDUPAY_NOTIFY_AUDIENCE` igual a
+`SERVICE_URL` (sin diagonal final) y `EDUPAY_NOTIFY_ALLOWED_EMAILS` con `edupay-notify-push@edupay-514413.iam.gserviceaccount.com`.
+Solo se imprimen esas tres (no son secretos). [NO VERIFICADO] La forma exacta de `spec.containers[0].env[].name` y de la
+salida YAML en tu versión de `gcloud`. Si el `diff` falla por formato y no por diferencias reales, no seguir y pegar la
+salida. Si la revisión no queda lista:
+
+```bash
+gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.revision_name=\"${NUEVA}\" AND severity>=ERROR" \
+  --project=$PROJECT_ID --freshness=30m --limit=10 --format="value(timestamp,textPayload)"
+```
+
+Reversa: no hace falta; la revisión nueva no recibe tráfico. Si sobra, se puede dejar.
+
+## E. Pruebas de humo en la revisión nueva (SOLO LECTURA de EduPay)
+
+```bash
+export TAG_URL=$(gcloud run services describe $SERVICE --region $REGION --format='value(status.traffic[].url)' | tr ';' '\n' | grep "ausentes---" | head -1)
+echo "TAG_URL=$TAG_URL"
+curl -s -o /dev/null -w "raiz: %{http_code}\n" "$TAG_URL/"
+curl -s -o /dev/null -w "sso config: %{http_code}\n" "$TAG_URL/api/auth/sso/config"
+curl -s -w "\nsync-status sin token: %{http_code}\n" "$TAG_URL/api/admin/sync-status"
+curl -s -o /dev/null -w "aviso sin token (debe seguir encendido): %{http_code}\n" -X POST "$TAG_URL/api/internal/bridge/notify"
+curl -s -o /dev/null -w "cargos sin token: %{http_code}\n" "$TAG_URL/api/admin/charges"
+```
+
+Esperado: `raiz: 200`, `sso config: 200`, `sync-status sin token: 401` ("Token requerido"), **`aviso sin token: 401`** y
+`cargos sin token: 401`. Un `404` en el aviso significa que se perdieron las variables `EDUPAY_NOTIFY_*`: **no mover el
+tráfico**. [NO VERIFICADO] Que la URL de la etiqueta comience con `ausentes---`. Si algún resultado no coincide, no mover
+el tráfico y pegar la salida.
+
+## F. Pasar el tráfico a la revisión nueva (ESCRIBE EN PRODUCCIÓN)
+
+```bash
+gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=$NUEVA=100
+gcloud run services describe $SERVICE --region $REGION --format='value(status.traffic[].revisionName,status.traffic[].percent,status.traffic[].tag)'
+```
+
+Esperado: `edupay-ausentes-<SUFIJO>` al 100 %.
+
+**REVERSA: NO pegar junto con el avance.** Solo si algo falla (devuelve el tráfico a la revisión de antes). Es casi idéntica
+al avance y pegar las dos juntas deja el tráfico donde estaba:
+
+```bash
+gcloud run services update-traffic $SERVICE --region $REGION --to-revisions=edupay-notify-e3522e=100
+```
+
+Pruebas con el servicio principal (SOLO LECTURA):
+
+```bash
+curl -s -o /dev/null -w "raiz: %{http_code}\n" "$SERVICE_URL/"
+curl -s -o /dev/null -w "sync-status sin token: %{http_code}\n" "$SERVICE_URL/api/admin/sync-status"
+curl -s -o /dev/null -w "aviso sin token: %{http_code}\n" -X POST "$SERVICE_URL/api/internal/bridge/notify"
+```
+
+Esperado: 200, 401 y 401. Luego, a mano y con una sesión normal: abrir Cargos y confirmar que carga igual y que el aviso
+de sincronización dice "al día".
+
+## G. Comprobar que el respaldo automático sigue funcionando (SOLO LECTURA)
+
+Esperar a la siguiente corrida del Scheduler (minutos `:00`, `:15`, `:30` o `:45` UTC) más un par de minutos:
+
+```bash
+date -u
+gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${SERVICE}\" AND httpRequest.requestUrl:\"/api/internal/bridge/notify\" AND httpRequest.requestMethod=\"POST\"" \
+  --project=$PROJECT_ID --freshness=30m --limit=6 --format="table(timestamp,resource.labels.revision_name,httpRequest.status,httpRequest.userAgent)"
+gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.revision_name=\"${NUEVA}\" AND severity>=ERROR" \
+  --project=$PROJECT_ID --freshness=30m --limit=10 --format="value(timestamp,textPayload)"
+```
+
+Esperado: una fila `200` de `Google-Cloud-Scheduler` servida por `edupay-ausentes-<SUFIJO>` y ningún error en la segunda
+consulta. Después, en la consola SQL (solo lectura): una fila `firebase_bridge.sync` nueva y ninguna corrida con cambios
+inesperados:
+
+```sql
+SELECT action, created_at FROM audit_log
+WHERE action IN ('firebase_bridge.sync', 'firebase_bridge.sync_aborted')
+ORDER BY created_at DESC LIMIT 6;
+```
+
+## H. El Job del puente a la misma imagen (ESCRIBE EN PRODUCCIÓN)
+
+Solo después de que los bloques F y G queden bien:
+
+```bash
+export NEW_IMAGE=$(gcloud run revisions describe $NUEVA --region $REGION --format='value(spec.containers[0].image)')
+export PREV_IMAGE=$(gcloud run jobs describe $PUENTE_JOB --region $REGION --format='value(spec.template.spec.template.spec.containers[0].image)')
+echo "NEW_IMAGE  = $NEW_IMAGE"
+echo "PREV_IMAGE = $PREV_IMAGE"
+gcloud run jobs describe $PUENTE_JOB --region $REGION | grep -q -- "--apply" && echo "DETENER: el Job tiene --apply" || echo "OK: el Job no tiene --apply"
+```
+
+Solo si dice `OK`:
+
+```bash
+gcloud run jobs update $PUENTE_JOB --region $REGION --image "$NEW_IMAGE"
+gcloud run jobs execute $PUENTE_JOB --region $REGION --wait
+gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"$PUENTE_JOB\"" \
+  --project=$PROJECT_ID --order=desc --freshness=5m --limit=80 --format="value(textPayload)" \
+  | grep -E '"modo"|generadoEn|ToCreate|ToUpdate|studentsBaja|usersToDeactivate|"ok"|sync:' | head -30
+```
+
+Esperado: `"modo": "dry-run (no se escribió nada)"`, `guards.ok: true` y los pendientes en 0 (o solo cambios explicables
+que haya hecho el Dashboard).
+
+**REVERSA DEL JOB: NO pegar junto con el avance.** Solo si algo falla (deja el Job en la imagen anterior, la del
+bloque A):
+
+```bash
+gcloud run jobs update $PUENTE_JOB --region $REGION --image "$PREV_IMAGE"
+```
+
+## I. Entregar la lista de ausentes al Dashboard
+
+Con el Job ya en la imagen nueva, seguir el **bloque 8** de este documento (`--listar-ausentes`). El JSON que imprime
+(`[sync:ausentes] {...}`) es el `ausentes.json` que pide el script `diagnosticarAusentesPuente.js` del Dashboard.
+
+## J. Después
+
+- Anotar en la memoria del proyecto el ID del build, el nombre de la revisión y la fecha.
+- Las revisiones anteriores (`edupay-notify-e3522e`, `edupay-aviso-e3522e`, `edupay-fase6-b0546b`, `edupay-fases15` y
+  `edupay-00024-gav`) se conservan como reversa; no borrar ninguna sin autorización aparte.
+- Si tras el bloque F algo falla en producción, aplicar la reversa del bloque F primero y diagnosticar después.

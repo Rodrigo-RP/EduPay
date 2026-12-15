@@ -1,13 +1,21 @@
 # Comandos de Cloud Shell: Pub/Sub para el aviso por evento del Dashboard
 
-Estado: **preparados, no ejecutados** (14-dic-2026). Son las Fases B (temas), C (mensajes muertos) y F (suscripción push)
-de [SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md), ajustadas al estado real de producción:
+Estado: **ejecutados el 14-dic-2026**, salvo lo que depende de un administrador de IAM (bloques 3 y 7). Son las Fases B
+(temas), C (mensajes muertos) y F (suscripción push) de [SINCRONIZACION-DASHBOARD-COMANDOS.md](SINCRONIZACION-DASHBOARD-COMANDOS.md), ajustadas al estado real de producción:
 
 - La API de Pub/Sub **ya está habilitada**; la de Cloud Scheduler también.
 - La cuenta de servicio `edupay-notify-push` **ya existe** (se creó el 11-dic). No se vuelve a crear.
 - El endpoint `POST /api/internal/bridge/notify` **ya está encendido** en `edupay-notify-e3522e` (100 % del tráfico), y el
   Scheduler `edupay-sync-respaldo` ya llama cada 15 minutos. El servicio es público; la aplicación valida el token OIDC.
 - Falta, del lado del Dashboard, la función de aviso (apagada) y la cuenta de servicio de sus triggers (Fase I).
+- Hecho el 14-dic-2026: temas (bloque 2), suscripción push y de lectura de mensajes muertos (bloque 4) y pruebas 5a y 5b.
+  La entrega por evento quedó verificada de punta a punta (token OIDC incluido) sin conceder permisos adicionales.
+- Pendiente de un administrador de IAM: los permisos del bloque 3 (desvío de mensajes muertos) y, cuando el Dashboard mande
+  su cuenta, el del bloque 7. La cuenta de Karla tiene `roles/editor` y `roles/run.developer`: puede crear recursos, pero no
+  modificar políticas de IAM.
+- El Scheduler `edupay-sync-respaldo` estaba en `PAUSED` del 11 al 14-dic (sin filas de auditoría en ese lapso; no se sabe
+  quién lo pausó). Se reanudó el 14-dic y se comprobó con llamadas `200` de `Google-Cloud-Scheduler` a las 21:15 y 21:30 UTC
+  y la fila `firebase_bridge.sync` de las 21:15:07 UTC.
 
 ## Reglas de uso
 
@@ -54,28 +62,59 @@ gcloud pubsub topics list --project=$PROJECT_ID --format="value(name)"
 Esperado: los dos temas en la lista. El tema `edupay-dashboard-cambios` es al que publicarán los triggers del Dashboard;
 hasta que su cuenta tenga `roles/pubsub.publisher` (bloque 7), nadie puede publicar en él.
 
-## 3. Permiso del agente de Pub/Sub para los mensajes muertos (ESCRIBE EN PRODUCCIÓN)
+## 3. Permisos de IAM para los mensajes muertos (LOS CORRE UN ADMINISTRADOR DE IAM; ESCRIBE EN PRODUCCIÓN)
+
+Estado: **pendiente**. El 14-dic-2026 el intento de Karla falló con `PERMISSION_DENIED` en `pubsub.topics.getIamPolicy`: su
+cuenta tiene `roles/editor` y `roles/run.developer`, que no permiten modificar políticas de IAM. No se cambió nada.
+
+Sin estos permisos la entrega push y los reintentos funcionan (lo comprobaron 5a y 5b). [NO VERIFICADO] Un mensaje que agote
+sus 10 intentos no se desvía al tema de mensajes muertos.
+
+Rol necesario: Propietario del proyecto o, como mínimo [NO VERIFICADO], Administrador de Pub/Sub y Administrador de cuentas
+de servicio. Requiere que la suscripción `edupay-dashboard-push` ya exista (bloque 4).
+
+Parámetros: proyecto `edupay-514413`; número de proyecto `228900619723`; agente de Pub/Sub (el que recibe los permisos)
+`service-228900619723@gcp-sa-pubsub.iam.gserviceaccount.com`; tema de mensajes muertos `edupay-dashboard-cambios-muertos`;
+suscripción `edupay-dashboard-push`.
+
+Paso 0, solo si el paso 1 dice que la cuenta del agente no existe:
 
 ```bash
-gcloud pubsub topics add-iam-policy-binding $DLQ_TOPIC --project=$PROJECT_ID \
-  --member="serviceAccount:${PUBSUB_AGENT}" --role="roles/pubsub.publisher"
-gcloud pubsub topics get-iam-policy $DLQ_TOPIC --project=$PROJECT_ID
+gcloud beta services identity create --service=pubsub.googleapis.com --project=edupay-514413
 ```
 
-[NO VERIFICADO] Si el comando dice que la cuenta `${PUBSUB_AGENT}` no existe, el agente de servicio de Pub/Sub aún no se
-ha creado en el proyecto; se crea con `gcloud beta services identity create --service=pubsub.googleapis.com
---project=$PROJECT_ID` y se repite el bloque.
-
-[NO VERIFICADO] Para firmar el token con `edupay-notify-push`, el agente puede necesitar
-`roles/iam.serviceAccountTokenCreator` sobre esa cuenta. En proyectos creados después de abril de 2021 suele no hacer
-falta. Solo si la entrega falla con un error de permiso al firmar (ver el bloque 6):
+Paso 1, el agente publica los mensajes fallidos en el tema de mensajes muertos:
 
 ```bash
-gcloud iam service-accounts add-iam-policy-binding $NOTIFY_SA \
-  --member="serviceAccount:${PUBSUB_AGENT}" --role="roles/iam.serviceAccountTokenCreator"
+gcloud pubsub topics add-iam-policy-binding edupay-dashboard-cambios-muertos \
+  --project=edupay-514413 \
+  --member="serviceAccount:service-228900619723@gcp-sa-pubsub.iam.gserviceaccount.com" \
+  --role="roles/pubsub.publisher"
 ```
 
-## 4. Suscripción push con OIDC y mensajes muertos (ESCRIBE EN PRODUCCIÓN)
+Paso 2, el agente lee de la suscripción para poder desviar los fallidos:
+
+```bash
+gcloud pubsub subscriptions add-iam-policy-binding edupay-dashboard-push \
+  --project=edupay-514413 \
+  --member="serviceAccount:service-228900619723@gcp-sa-pubsub.iam.gserviceaccount.com" \
+  --role="roles/pubsub.subscriber"
+```
+
+Verificación (solo lectura; la corre el administrador, porque Karla no puede leer estas políticas):
+
+```bash
+gcloud pubsub topics get-iam-policy edupay-dashboard-cambios-muertos --project=edupay-514413
+gcloud pubsub subscriptions get-iam-policy edupay-dashboard-push --project=edupay-514413
+```
+
+No conceder `roles/iam.serviceAccountTokenCreator` sobre `edupay-notify-push`: la prueba 5a (14-dic-2026) demostró que el
+agente de Pub/Sub firma el token sin él.
+
+## 4. Suscripción push con OIDC y mensajes muertos (ESCRIBE EN PRODUCCIÓN; EJECUTADO el 14-dic-2026)
+
+Requiere las variables del bloque 1 en la misma sesión: con las variables vacías los comandos fallan sin crear nada
+(`SUBSCRIPTION: Must be specified`). Los permisos de IAM de este paso los da un administrador (bloque 3).
 
 ```bash
 gcloud pubsub subscriptions create $SUB --project=$PROJECT_ID --topic=$TOPIC \
@@ -86,9 +125,6 @@ gcloud pubsub subscriptions create $SUB --project=$PROJECT_ID --topic=$TOPIC \
   --min-retry-delay=10s --max-retry-delay=600s \
   --dead-letter-topic="projects/${PROJECT_ID}/topics/${DLQ_TOPIC}" --max-delivery-attempts=10 \
   --expiration-period=never
-
-gcloud pubsub subscriptions add-iam-policy-binding $SUB --project=$PROJECT_ID \
-  --member="serviceAccount:${PUBSUB_AGENT}" --role="roles/pubsub.subscriber"
 
 # Suscripción de lectura para poder inspeccionar los mensajes muertos (pull, sin push).
 gcloud pubsub subscriptions create ${DLQ_TOPIC}-lectura --project=$PROJECT_ID --topic=$DLQ_TOPIC \
@@ -105,8 +141,8 @@ Por qué cada valor:
   si los cambios del Dashboard fueran poco frecuentes, el respaldo del Scheduler seguiría funcionando pero el aviso por
   evento se perdería sin que nadie lo note.
 
-[NO VERIFICADO] Los nombres exactos de las banderas de reintento, mensajes muertos y expiración en la versión de `gcloud`
-de Cloud Shell. Si alguna falla, ver `gcloud pubsub subscriptions create --help`.
+Las banderas fueron aceptadas por `gcloud` en Cloud Shell el 14-dic-2026 (la creación terminó sin error con el rol Editor;
+el `actAs` sobre `edupay-notify-push` no fue obstáculo).
 
 Verificación (SOLO LECTURA):
 
@@ -115,8 +151,9 @@ gcloud pubsub subscriptions describe $SUB --project=$PROJECT_ID \
   --format="yaml(pushConfig,deadLetterPolicy,retryPolicy,ackDeadlineSeconds,expirationPolicy)"
 ```
 
-Esperado: `pushEndpoint` con la ruta `/api/internal/bridge/notify`, `oidcToken` con `edupay-notify-push` y la audiencia
-base, `maxDeliveryAttempts: 10` y la política de expiración sin plazo.
+Resultado del 14-dic-2026: `pushEndpoint` con la ruta `/api/internal/bridge/notify`, `oidcToken` con `edupay-notify-push` y
+la audiencia base, `ackDeadlineSeconds: 60`, `maxDeliveryAttempts: 10` con el tema de mensajes muertos, `minimumBackoff: 10s`,
+`maximumBackoff: 600s` y `expirationPolicy: {}`.
 
 ## 5. Pruebas sin el Dashboard (publican en el tema; cada una con su "Autorizo...")
 
@@ -132,7 +169,10 @@ gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.se
 ```
 
 Esperado: una línea `204` reciente cuyo agente de usuario es de Google (no `curl` ni `Google-Cloud-Scheduler`). Un `401`
-es token rechazado (revisar el bloque 3, audiencia y correo permitido); un `403` o `404`, endpoint apagado o ruta mal escrita.
+es token rechazado (revisar la audiencia, el correo permitido y, si fuera un error de firma, el permiso del bloque 3); un `403` o `404`, endpoint apagado o ruta mal escrita.
+
+Resultado del 14-dic-2026 (20:43 UTC): `204` de `APIs-Google`. Confirma la entrega push y el token OIDC aceptado. Un `204` no
+distingue una escuela desconocida de un mensaje mal formado; eso lo confirma 5b.
 
 ### 5b. Escuela real: una sincronización real (apply) por la vía del evento
 
@@ -158,6 +198,15 @@ WHERE action IN ('firebase_bridge.sync', 'firebase_bridge.sync_aborted')
 ORDER BY created_at DESC LIMIT 5;
 ```
 
+Resultado del 14-dic-2026 (20:50 UTC): `200` a la primera de `APIs-Google` y fila `firebase_bridge.sync` a las 20:50:19 UTC,
+con todos los conteos de cambios en 0 y `generadoEn` posterior al aviso. El caso del `503` con reintento no se ejercitó.
+La clave de la escuela se obtuvo del cuerpo del Scheduler, sin transcribirla:
+
+```bash
+export ID_ESCUELA=$(gcloud scheduler jobs describe edupay-sync-respaldo --location=us-central1 --format='value(httpTarget.body)' | base64 -d | sed -E 's/.*"idEscuela":"([^"]+)".*/\1/')
+echo "longitud=${#ID_ESCUELA}"   # esperado: 20
+```
+
 ## 6. Si la entrega falla (SOLO LECTURA)
 
 ```bash
@@ -172,6 +221,10 @@ gcloud logging read "resource.type=\"pubsub_subscription\" AND resource.labels.s
 
 Solo cuando el Dashboard confirme la cuenta de servicio de sus triggers de Firestore (hoy: "se la enviamos cuando la
 confirmemos en la consola"). Región de Firestore: `nam5`; los triggers se desplegarán en `us-central1`.
+
+Esta operación también la corre un administrador de IAM (rol y datos en el bloque 3): la cuenta de Karla no puede modificar
+la política del tema. [NO VERIFICADO] Si la cuenta del Dashboard pertenece a otro proyecto u otra organización, una política
+de la organización podría impedir añadirla.
 
 ```bash
 export DASHBOARD_FUNCTION_SA='<cuenta de servicio de los triggers, tal como la manden>'
@@ -196,3 +249,16 @@ gcloud pubsub topics delete $DLQ_TOPIC --project=$PROJECT_ID
 ```
 
 Para dejar de recibir avisos sin borrar nada: `gcloud pubsub subscriptions delete $SUB` es suficiente, y los temas quedan.
+
+Los permisos del bloque 3, si se concedieron, los quita un administrador con los mismos parámetros:
+
+```bash
+gcloud pubsub topics remove-iam-policy-binding edupay-dashboard-cambios-muertos \
+  --project=edupay-514413 \
+  --member="serviceAccount:service-228900619723@gcp-sa-pubsub.iam.gserviceaccount.com" \
+  --role="roles/pubsub.publisher"
+gcloud pubsub subscriptions remove-iam-policy-binding edupay-dashboard-push \
+  --project=edupay-514413 \
+  --member="serviceAccount:service-228900619723@gcp-sa-pubsub.iam.gserviceaccount.com" \
+  --role="roles/pubsub.subscriber"
+```

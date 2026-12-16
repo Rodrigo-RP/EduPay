@@ -496,7 +496,13 @@ Con el Job ya en la imagen nueva, seguir el **bloque 8** de este documento (`--l
 
 # Tercera imagen (commit 2bc576e): corrección de teléfonos sin dígitos
 
-**Estado: PREPARADO, NO EJECUTADO.** Cada bloque que escribe en producción necesita su propio "Autorizo..." de Karla.
+**Estado: EJECUTADO el 16-dic-2026** (bloques A3 a I3). Build `02500be7-ffd3-4edb-8d1f-8bc47c1b7152` (commit 2bc576e, 2m45s), revisión
+`edupay-telefonos-02500b` (digest `sha256:fb96ba65...`) al 100 % desde después de las 10:15 a.m. México (16:15Z; la corrida de 16:15Z aún la atendió la revisión anterior). Primera corrida del Scheduler con
+la imagen nueva: 16:30Z con `tutores_actualizados = 0` (antes 39); `actualizados_ultimos_20min` en `guardians` = 0. Job `edupay-sync-puente`
+igualado a la misma imagen; simulacro `edupay-sync-puente-949rd` con `guardiansToUpdate` 0 y `guards.ok` true; listado de ausentes
+`edupay-sync-puente-qk7b6` (9 alumnos, 20 vínculos, 1 de personal, `generadoEn` 2026-12-16T18:26:23Z). Reversas disponibles: tráfico a
+`edupay-ausentes-f35ed5` y Job al digest `4422f9e5...`. Sin verificar: revisión manual de Cargos. Cada bloque que escribe en producción
+necesitó su propio "Autorizo..." de Karla.
 
 Por qué existe esta imagen: desde que el 100 % del tráfico pasó a `edupay-ausentes-f35ed5` (15-dic-2026 18:30Z), cada corrida
 del Scheduler reporta `tutores_actualizados = 39` idénticos. Causa confirmada con conteos en `guardians` (tenant 1): 39

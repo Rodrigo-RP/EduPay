@@ -38,10 +38,15 @@ test.beforeAll(async ({ request }: { request: APIRequestContext }) => {
 });
 test.afterAll(async () => { await db.end(); });
 
-async function alumno(request: APIRequestContext, rol = "ac", extra: any = {}) {
-  const r = await request.post("/api/admin/students", { headers: h(rol), data: { nombres: `QA Din ${uniq()}`, apellido_paterno: "Prueba", nivel_escolar: "Primaria", grado: "3° Primaria", grupo: "A", status: "activo", ...extra }, failOnStatusCode: false });
-  expect(r.status(), "crear alumno").toBe(201);
-  return (await r.json()).id as number;
+// Desde c323b21 el alta de alumnos por la API responde 410 (los alumnos vienen del Dashboard), así que el
+// fixture inserta el alumno directo en la base desechable. Solo prepara datos: no cambia ninguna aserción.
+async function alumno(_request: APIRequestContext, _rol = "ac", extra: any = {}) {
+  const d = { nombres: `QA Din ${uniq()}`, apellido_paterno: "Prueba", nivel_escolar: "Primaria", grado: "3° Primaria", grupo: "A", status: "activo", ...extra };
+  const r = await db.query(
+    `INSERT INTO students (nombre_completo, nombres, apellido_paterno, nivel_escolar, grado, grupo, status, campus_id, tenant_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,1,1) RETURNING id`,
+    [`${d.nombres} ${d.apellido_paterno}`, d.nombres, d.apellido_paterno, d.nivel_escolar, d.grado, d.grupo, d.status]);
+  return r.rows[0].id as number;
 }
 async function cargo(studentId: number, o: { monto?: number; beca?: number; recargo?: number; venc?: string; estado?: string } = {}) {
   const r = await db.query(

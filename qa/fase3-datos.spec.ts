@@ -34,10 +34,17 @@ const curp = (seed: number) => {
 let contador = 0;
 const unico = () => `${S}${++contador}${Math.floor(Math.random() * 1000)}`;
 const tutorFam = (n: string, over: any = {}) => ({ nombres: `Madre${n}`, apellido_paterno: "QA", tipo_guardian: "madre", correo_institucional_familiar: `madre.${n}@example.test`, celular: "5512345678", es_responsable_pago: true, porcentaje_responsabilidad: 100, ...over });
-async function nuevoAlumno(request: APIRequestContext, rol: string, tag: string, extra: any = {}) {
-  const r = await request.post("/api/admin/students", { headers: h(rol), data: { nombres: `QA ${tag} ${unico()}`, apellido_paterno: "Prueba", nivel_escolar: "Primaria", grado: "1", grupo: "A", status: "activo", ...extra }, failOnStatusCode: false });
-  expect(r.status(), `crear alumno (${tag})`).toBe(201);
-  return (await r.json()).id as number;
+// Desde c323b21 el alta de alumnos por la API responde 410 (los alumnos vienen del Dashboard), así que este fixture
+// inserta el alumno en la base desechable con el campus y la escuela del rol. Las pruebas B-03, B-04, B-05 y B-55
+// siguen llamando a la API y reflejan ese cambio (410); no se modificaron.
+async function nuevoAlumno(_request: APIRequestContext, rol: string, tag: string, extra: any = {}) {
+  const u = (await db.query("SELECT campus_id, tenant_id FROM users WHERE email=$1", [E[rol]])).rows[0];
+  const d = { nombres: `QA ${tag} ${unico()}`, apellido_paterno: "Prueba", nivel_escolar: "Primaria", grado: "1", grupo: "A", status: "activo", curp: null as string | null, ...extra };
+  const r = await db.query(
+    `INSERT INTO students (nombre_completo, nombres, apellido_paterno, nivel_escolar, grado, grupo, status, curp, campus_id, tenant_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+    [`${d.nombres} ${d.apellido_paterno}`, d.nombres, d.apellido_paterno, d.nivel_escolar, d.grado, d.grupo, d.status, d.curp, u.campus_id, u.tenant_id]);
+  return r.rows[0].id as number;
 }
 async function nuevaFamilia(request: APIRequestContext, rol: string, tag: string) {
   const sid = await nuevoAlumno(request, rol, tag);

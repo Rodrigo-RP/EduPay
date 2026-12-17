@@ -44,7 +44,11 @@ const idTutor = async (email: string) => (await db.query("SELECT id FROM guardia
 
 /** Crea una familia con un tutor nuevo y le pone contraseña, para pruebas que cambian su estado. */
 async function tutorNuevo(request: APIRequestContext, tag: string) {
-  const sid = (await (await request.post("/api/admin/students", { headers: h("ac"), data: { nombres: `QA ${tag} ${uniq()}`, apellido_paterno: "Prueba", nivel_escolar: "Primaria", grado: "3° Primaria", grupo: "A", status: "activo" } })).json()).id;
+  // Desde c323b21 el alta de alumnos por la API responde 410; el fixture inserta el alumno en la base desechable.
+  const nom = `QA ${tag} ${uniq()}`;
+  const sid = (await db.query(
+    `INSERT INTO students (nombre_completo, nombres, apellido_paterno, nivel_escolar, grado, grupo, status, campus_id, tenant_id)
+     VALUES ($1,$2,'Prueba','Primaria','3° Primaria','A','activo',1,1) RETURNING id`, [`${nom} Prueba`, nom])).rows[0].id as number;
   const email = `tutor.${tag}.${uniq()}@example.test`;
   const f = await request.post("/api/admin/families", { headers: h("ac"), data: { nombre: `Familia ${tag} ${uniq()}`, student_ids: [sid], tutores: [{ nombres: "Tutor", apellido_paterno: "QA", tipo_guardian: "madre", correo_institucional_familiar: email, celular: "5512345678", es_responsable_pago: true, porcentaje_responsabilidad: 100 }] } });
   expect(f.status(), "crear familia").toBe(201);

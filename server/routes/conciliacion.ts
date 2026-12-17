@@ -1,6 +1,7 @@
 import { SCHOOL_TODAY_SQL, schoolDateSQL, schoolDate } from "@shared/school-date";
 import type { Express } from "express";
-import { pesosToCentavos } from "../lib/financial-input";
+import { FinancialInputError, pesosToCentavos } from "../lib/financial-input";
+import { parseManualBankTransfer } from "../lib/manual-bank-transfer-input";
 import { financialBankImportPreflight } from "../lib/financial-bank-import";
 import { createHash } from "crypto";
 import jwt from "jsonwebtoken";
@@ -883,8 +884,10 @@ export function registerConciliacionRoutes(app: Express): void {
       const campusId = user?.campus_id;
       const tenantId = user?.tenant_id ?? null;
       const userId   = user?.id        ?? null;
-      const { fecha, descripcion, monto, tipo, referencia, clabe, nombre } = req.body;
-      const montoCentavos = pesosToCentavos(monto);
+      // F2-01: el resto de los campos se validan igual que el monto (antes: fecha futura, tipo libre, descripción
+      // vacía y CLABE sin formato se aceptaban, y un byte nulo o un texto largo daban 500).
+      const montoCentavos = pesosToCentavos(req.body?.monto);
+      const { fecha, descripcion, tipo, referencia, clabe, nombre } = parseManualBankTransfer(req.body, schoolDate());
       const row = await pool.query(`
         INSERT INTO bank_transactions
           (campus_id, tenant_id, fecha, descripcion, monto_centavos, tipo,
@@ -892,9 +895,9 @@ export function registerConciliacionRoutes(app: Express): void {
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pendiente') RETURNING *
       `, [
         campusId, tenantId,
-        fecha || schoolDate(),
-        descripcion, montoCentavos, tipo || 'credito',
-        referencia || null, clabe || null, nombre || null,
+        fecha,
+        descripcion, montoCentavos, tipo,
+        referencia, clabe, nombre,
       ]);
       const tx = (row.rows as any[])[0];
 
@@ -921,6 +924,11 @@ export function registerConciliacionRoutes(app: Express): void {
 
       res.json({ message: "Transferencia registrada", transaccion: tx });
     } catch (error: any) {
+      if (error instanceof FinancialInputError) return res.status(400).json({ message: error.message });
+      // El índice único (campus, fecha, monto, referencia) impide el doble registro: se responde con un aviso claro.
+      if (error?.code === "23505" && error?.constraint === "bank_transactions_dedup") {
+        return res.status(409).json({ message: "Ya existe un movimiento con la misma fecha, monto y referencia en este campus." });
+      }
       res.status(500).json({ message: "Error interno del servidor" });
     }
   });

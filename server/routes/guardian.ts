@@ -1833,13 +1833,20 @@ export async function registerGuardianRoutes(
     if (!hasPermissionForUser(req.user, MODULES.SETTINGS, ACTIONS.CONFIGURE)) {
       return res.status(403).json({ message: "Sin permisos para configurar calendarios de vencimiento" });
     }
-    const [deleted] = await db.delete(payment_due_date_periods).where(and(
-      eq(payment_due_date_periods.id, Number(req.params.id)),
-      eq(payment_due_date_periods.tenant_id, Number(req.user?.tenant_id)),
-      eq(payment_due_date_periods.campus_id, Number(req.user?.campus_id)),
-    )).returning({ id: payment_due_date_periods.id });
-    if (!deleted) return res.status(404).json({ message: "Calendario no encontrado" });
-    res.json({ success: true });
+    // F2-03: un id no numérico lanzaba una excepción sin atrapar y la petición quedaba sin respuesta.
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ message: "ID de calendario inválido" });
+    try {
+      const [deleted] = await db.delete(payment_due_date_periods).where(and(
+        eq(payment_due_date_periods.id, id),
+        eq(payment_due_date_periods.tenant_id, Number(req.user?.tenant_id)),
+        eq(payment_due_date_periods.campus_id, Number(req.user?.campus_id)),
+      )).returning({ id: payment_due_date_periods.id });
+      if (!deleted) return res.status(404).json({ message: "Calendario no encontrado" });
+      res.json({ success: true });
+    } catch {
+      res.status(500).json({ message: "Error eliminando calendario de vencimiento" });
+    }
   });
 
   // Get complete surcharge rules

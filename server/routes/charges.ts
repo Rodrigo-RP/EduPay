@@ -2,6 +2,8 @@ import { cicloEscolarActual } from "../lib/cifras";
 import { SCHOOL_TODAY_SQL, schoolDate } from "@shared/school-date";
 import type { Express } from "express";
 import { pesosToCentavos } from "../lib/financial-input";
+import { validateConceptFields } from "../lib/config-input";
+import type { InsertConcept } from "@shared/schema";
 import { pool, db } from "../db";
 import { enqueueAuditLog } from "../audit-retry";
 import { eq, and, gte, lt } from "drizzle-orm";
@@ -57,10 +59,19 @@ export function registerChargesRoutes(app: Express): void {
       if (!hasPermissionForUser((req as any).user, MODULES.CONCEPTS, ACTIONS.CONFIGURE)) {
         return res.status(403).json({ message: "Sin permisos para gestionar conceptos" });
       }
+      // F2-02: mismos datos obligatorios y misma forma válida que POST /api/concepts (antes: sin tipo o periodicidad
+      // respondía 500 y aceptaba una periodicidad inventada, un nombre vacío o un iva de texto).
+      const { nombre, tipo, periodicidad, monto_centavos, iva } = req.body ?? {};
+      const conceptError = validateConceptFields({ nombre, tipo, periodicidad, monto_centavos, iva }, true);
+      if (conceptError) return res.status(400).json({ message: conceptError });
+      // Solo estos campos se toman del cuerpo (antes se copiaba el cuerpo completo).
       // campus_id y tenant_id SIEMPRE del JWT — nunca del body (previene cross-tenant)
-      const conceptData = { ...req.body };
-      conceptData.campus_id = req.user?.campus_id;
-      conceptData.tenant_id = req.user?.tenant_id;
+      const conceptData: InsertConcept = {
+        nombre: nombre.trim(), tipo, periodicidad, monto_centavos,
+        ...(iva !== undefined ? { iva } : {}),
+        campus_id: req.user?.campus_id,
+        tenant_id: req.user?.tenant_id,
+      };
 
       // Verificar campus pertenece al tenant antes de crear
       if (conceptData.campus_id && conceptData.tenant_id) {

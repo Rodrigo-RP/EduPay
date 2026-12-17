@@ -20,20 +20,32 @@ export function isIsoCalendarDate(value: unknown): value is string {
 type ConceptFields = { nombre?: unknown; tipo?: unknown; periodicidad?: unknown; monto_centavos?: unknown; iva?: unknown };
 
 /**
+ * Periodicidades que el sistema sabe emitir o calendarizar. "unica" la usan los conceptos de cargos extraordinarios
+ * que crea el propio servidor. Se compara sin distinguir mayúsculas porque la siembra y la importación guardan
+ * "MENSUAL" y "Mensual"; lo que se guarda no se modifica.
+ */
+export const CONCEPT_PERIODICITIES = ["mensual", "anual", "eventual", "unica", "semestral", "cuatrimestral"] as const;
+
+/**
  * Valida los campos de un concepto. Al crear (`required`) nombre, tipo, periodicidad y monto son obligatorios;
  * al editar solo se validan los que vienen. Devuelve el mensaje de error o `null`.
  */
 export function validateConceptFields(fields: ConceptFields, required: boolean): string | null {
   const { nombre, tipo, periodicidad, monto_centavos, iva } = fields;
-  const text = (value: unknown, max: number) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
+  // Sin caracteres de control (incluido el byte nulo, que PostgreSQL rechaza con un error de servidor).
+  const text = (value: unknown, max: number) =>
+    typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
   if (required || nombre !== undefined) {
     if (!text(nombre, 255)) return "El nombre del concepto es obligatorio (máximo 255 caracteres)";
   }
   if (required || tipo !== undefined) {
-    if (!text(tipo, 50)) return "El tipo del concepto es obligatorio";
+    if (!text(tipo, 50)) return "El tipo del concepto es obligatorio (máximo 50 caracteres)";
   }
   if (required || periodicidad !== undefined) {
     if (!text(periodicidad, 50)) return "La periodicidad del concepto es obligatoria";
+    if (!(CONCEPT_PERIODICITIES as readonly string[]).includes((periodicidad as string).trim().toLowerCase())) {
+      return `La periodicidad debe ser una de: ${CONCEPT_PERIODICITIES.join(", ")}`;
+    }
   }
   if (required || monto_centavos !== undefined) {
     if (!Number.isSafeInteger(monto_centavos) || (monto_centavos as number) < 0) return "El monto debe ser un entero de centavos mayor o igual a cero";

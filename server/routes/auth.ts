@@ -381,7 +381,7 @@ export function registerAuthRoutes(app: Express): void {
       // Si el guardian fue eliminado/reasignado después de emitir el token,
       // fallamos aquí sin emitir un JWT con identidad inconsistente.
       const gResult = await pool.query(
-        `SELECT nombres, apellido_paterno, correo_institucional_familiar, email, nombre_completo, password_changed_at
+        `SELECT nombres, apellido_paterno, correo_institucional_familiar, email, nombre_completo, password_changed_at, campus_id
          FROM guardians WHERE id = $1 AND tenant_id = $2`,
         [row.guardian_id, row.tenant_id]
       );
@@ -399,7 +399,8 @@ export function registerAuthRoutes(app: Express): void {
       // Generar JWT de tutor (4 horas)
       const guardianEmail = g.correo_institucional_familiar || g.email || null;
       const guardianJwt = jwt.sign(
-        { id: row.guardian_id, email: guardianEmail, tenant_id: row.tenant_id, type: 'guardian', password_version: passwordVersion(g.password_changed_at), session_started_at: Math.floor(Date.now() / 1000) },
+        // campus_id: lo exigen /api/guardian/pagar y /spei-intent (cuenta de Stripe del plantel); igual que el login y el SSO.
+        { id: row.guardian_id, email: guardianEmail, tenant_id: row.tenant_id, campus_id: g.campus_id, type: 'guardian', password_version: passwordVersion(g.password_changed_at), session_started_at: Math.floor(Date.now() / 1000) },
         JWT_SECRET,
         { expiresIn: GUARDIAN_TOKEN_SECONDS }
       );
@@ -411,6 +412,7 @@ export function registerAuthRoutes(app: Express): void {
           email:          guardianEmail,
           nombre_completo: g.nombre_completo || `${g.nombres || ''} ${g.apellido_paterno || ''}`.trim(),
           tenant_id:      row.tenant_id,
+          campus_id:      g.campus_id,
         },
         usos_restantes: row.max_uses - row.uses,   // uses ya fue incrementado por el UPDATE
       });

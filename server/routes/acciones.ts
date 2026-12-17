@@ -66,7 +66,7 @@ export function registerAccionesRoutes(app: Express): void {
            u.role   AS assigned_to_role,
            a.assigned_to
          FROM acciones_seguimiento a
-         LEFT JOIN users u ON u.id = a.assigned_to
+         LEFT JOIN users u ON u.id = a.assigned_to AND u.tenant_id = a.tenant_id
          WHERE a.campus_id = $1
          ORDER BY
            CASE a.status
@@ -92,6 +92,7 @@ export function registerAccionesRoutes(app: Express): void {
   // Si la acción ya está en en_progreso o en otro estado activo, mantiene ese
   // estado y solo actualiza assigned_to + assigned_at.
   // Devuelve 404 si no existe o pertenece a otro campus.
+  // Devuelve 400 si assigned_to no es un entero o no es personal activo de la escuela y el campus (o administración general).
   // Devuelve 409 si ya está cerrada (resuelto/ignorado).
   app.post("/api/acciones/:id/asignar", authenticateToken, async (req: any, res) => {
     if (!hasPermissionForUser(req.user, MODULES.WORKFLOW, ACTIONS.ASSIGN)) {
@@ -102,7 +103,7 @@ export function registerAccionesRoutes(app: Express): void {
     const campusId   = req.user?.campus_id;
     const { assigned_to } = req.body;
 
-    if (!assigned_to || isNaN(id)) {
+    if (!Number.isSafeInteger(assigned_to) || assigned_to <= 0 || isNaN(id)) {
       return res.status(400).json({ message: "Parámetros inválidos: se requiere assigned_to" });
     }
 
@@ -121,6 +122,18 @@ export function registerAccionesRoutes(app: Express): void {
           message: "No se puede reasignar una acción ya cerrada",
           status: current.status,
         });
+      }
+
+      // El responsable debe ser personal activo de esta escuela y de este campus (la administración general
+      // cubre todos los campus de su escuela). Un id inexistente y uno de otra escuela responden igual.
+      const responsable = await pool.query(
+        `SELECT 1 FROM users
+         WHERE id = $1 AND tenant_id = $2 AND is_active = true
+           AND (campus_id = $3 OR role = 'administrador_general')`,
+        [assigned_to, req.user?.tenant_id, campusId]
+      );
+      if (!responsable.rows.length) {
+        return res.status(400).json({ message: "Responsable no válido para este campus" });
       }
 
       // Transición de estado:
@@ -229,7 +242,7 @@ export function registerAccionesRoutes(app: Express): void {
                1
              )                                                                     AS pct_resuelto_directo
            FROM acciones_seguimiento a
-           JOIN users u ON u.id = a.assigned_to
+           JOIN users u ON u.id = a.assigned_to AND u.tenant_id = a.tenant_id
            WHERE a.campus_id   = $1
              AND ${schoolDateSQL("a.assigned_at")} >= DATE_TRUNC('month', ${SCHOOL_TODAY_SQL} - INTERVAL '2 months')
            GROUP BY u.id, u.name, u.role

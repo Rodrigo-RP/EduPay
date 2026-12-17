@@ -1502,6 +1502,8 @@ export function registerMiscRoutes(app: Express): void {
 
       const family = await storage.getFamilyScoped(familyId, tenantId);
       if (!family) return res.status(404).json({ message: "Familia no encontrada" });
+      // Campus: solo la administración general y el superadmin consultan familias de otros campus de su escuela.
+      if (!await checkCampusAccess(family.campus_id, user, res)) return;
 
       const balance = await storage.getFamilyBalance(familyId, tenantId);
 

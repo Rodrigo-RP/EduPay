@@ -605,7 +605,8 @@ export function registerAdminRoutes(app: Express): void {
       ).catch((e: any) => { throw new Error("Error al buscar alumno: " + e.message); });
       if (!studentRow.rows.length) return res.status(404).json({ message: "Alumno no encontrado" });
       const student = studentRow.rows[0] as any;
-      if (!await checkCampusTenant(student.campus_id, req.user?.tenant_id, res)) return;
+      // Escuela y campus: solo la administración general y el superadmin ven alumnos de otros campus de su escuela.
+      if (!await checkCampusAccess(student.campus_id, req.user, res)) return;
 
       // Tutores con su rol de responsabilidad
       const tutoresResult = await pool.query(`

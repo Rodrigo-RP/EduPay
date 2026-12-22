@@ -14,6 +14,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import jwt from "jsonwebtoken";
 import pg from "pg";
+import { loginAsAdmin } from "./helpers/auth";
 
 const PRIVATE_KEY = (process.env.SSO_E2E_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
 const DASHBOARD_URL = "http://localhost:5000/__dashboard_e2e";
@@ -175,6 +176,46 @@ test.describe("SSO: sesión por inactividad y regreso al Dashboard", () => {
     await page.clock.fastForward(5 * 60 * 1000);
     await expect(dialog).toBeHidden();
     expect(page.url()).toContain("portal-3clics");
+  });
+
+  test("personal: a 10 min del tope de 8 h avisa sin bloquear, reaparece al final, no ofrece 'Continuar' y al llegar regresa al Dashboard", async ({ page }) => {
+    test.setTimeout(90_000);
+    // Sesión real de administrador; el token se reemplaza por uno equivalente marcado como SSO cuyo inicio de sesión
+    // quedó 9 min antes del tope de 8 h del personal.
+    await loginAsAdmin(page);
+    const real = jwt.decode((await storedToken(page))!) as Record<string, unknown>;
+    const { iat: _iat, exp: _exp, ...claims } = real;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const capped = jwt.sign({ ...claims, sso: true, session_started_at: nowSec - (8 * 3600 - 9 * 60) }, process.env.JWT_SECRET!, { expiresIn: 9 * 60 });
+
+    await stubDashboard(page);
+    await page.clock.install();
+    await page.goto("/");
+    await page.evaluate(([t, url]) => {
+      localStorage.setItem("auth_token", t);
+      localStorage.setItem("auth_type", "user");
+      localStorage.setItem("sso_dashboard_url", url);
+      localStorage.setItem("sso_last_activity", String(Date.now()));
+    }, [capped, DASHBOARD_URL]);
+    await page.goto("/");
+
+    const notice = page.getByTestId("session-cap-notice");
+    await expect(notice).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("session-cap-countdown")).toHaveText(/^[0-9]:\d\d$/);
+    await expect(notice).toContainText("Guarda tu trabajo");
+    await expect(page.getByTestId("session-expiry-warning")).toBeHidden();
+
+    // Se puede ocultar y no estorba; vuelve a aparecer en los últimos 2 min.
+    await page.getByTestId("session-cap-dismiss").click();
+    await expect(notice).toBeHidden();
+    await page.clock.fastForward(7 * 60 * 1000);
+    await expect(notice).toBeVisible({ timeout: 10_000 });
+    // Sin "Continuar": el tope no se puede extender, así que tampoco sale el aviso de inactividad.
+    await expect(page.getByTestId("session-expiry-warning")).toBeHidden();
+
+    await page.clock.fastForward(2 * 60 * 1000 + 10_000);
+    await page.waitForURL(DASHBOARD_URL, { timeout: 20_000 });
+    expect(await storedToken(page)).toBeNull();
   });
 
   test("sin uso durante más de 1 h regresa al Dashboard aunque la configuración del servidor no responda", async ({ page }) => {

@@ -8,12 +8,18 @@
  * - La última actividad se comparte entre pestañas por localStorage.
  * - Aviso previo: 2 min antes de que la sesión venza por inactividad se muestra una cuenta regresiva
  *   (componente SessionExpiryWarning). Con el aviso visible solo el botón "Continuar" extiende la sesión.
+ * - Aviso del tope de 8 h del personal: 10 min antes se muestra un aviso no modal con cuenta regresiva. Ese tope no se
+ *   puede extender (lo impone el servidor desde `session_started_at`), así que solo avisa para que se guarde el trabajo.
  */
 import { storedDashboardUrl, safeDashboardUrl } from "./dashboard-link";
 
 export const SSO_IDLE_MS = 60 * 60 * 1000;
 /** El aviso de cierre aparece cuando faltan 2 min o menos para que la sesión venza. */
 export const SSO_WARNING_MS = 2 * 60 * 1000;
+/** Tope de la sesión del personal desde la entrada. Debe coincidir con STAFF_SESSION_SECONDS del servidor (lo verifica una prueba). */
+export const SSO_STAFF_SESSION_MS = 8 * 60 * 60 * 1000;
+/** El aviso del tope aparece cuando faltan 10 min o menos. */
+export const SSO_CAP_WARNING_MS = 10 * 60 * 1000;
 /** Se renueva cuando al token le quedan menos de 50 min (o sea, como mucho cada 10 min de uso). */
 export const SSO_RENEW_BELOW_SECONDS = 50 * 60;
 /** Solo se renueva si hubo uso en los últimos 5 min. */
@@ -23,7 +29,7 @@ const TICK_MS = 30_000;
 const ACTIVITY_KEY = "sso_last_activity";
 const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "touchstart", "scroll", "wheel", "click"] as const;
 
-type TokenPayload = { sso?: boolean; exp?: number } | null;
+type TokenPayload = { sso?: boolean; exp?: number; type?: string; session_started_at?: number } | null;
 
 export function decodeTokenPayload(token: string | null): TokenPayload {
   if (!token) return null;
@@ -67,16 +73,39 @@ export function warningMsLeft(deadlineMs: number, nowMs = Date.now()): number | 
   return left > 0 && left <= SSO_WARNING_MS ? left : null;
 }
 
-// Estado del aviso para la interfaz: momento de vencimiento mientras el aviso esté visible; null si no hay aviso.
+/** Momento en que el servidor corta la sesión del personal (8 h desde la entrada); null para tutores o si el token no lo trae. */
+export function sessionCapDeadlineMs(payload: TokenPayload): number | null {
+  const start = payload?.session_started_at;
+  if (payload?.type !== "user" || typeof start !== "number" || !Number.isFinite(start)) return null;
+  return start * 1000 + SSO_STAFF_SESSION_MS;
+}
+
+/** Milisegundos que faltan si ya está en la ventana del aviso del tope (los últimos 10 min); null si falta más o ya llegó. */
+export function capNoticeMsLeft(capDeadlineMs: number, nowMs = Date.now()): number | null {
+  const left = capDeadlineMs - nowMs;
+  return left > 0 && left <= SSO_CAP_WARNING_MS ? left : null;
+}
+
+// Estado de los avisos para la interfaz. Aviso de inactividad: momento de vencimiento mientras esté visible (null si no).
+// Aviso del tope de 8 h: momento del tope mientras esté en sus últimos 10 min (null si no).
 let warningDeadline: number | null = null;
+let capDeadline: number | null = null;
 const warningListeners = new Set<() => void>();
 function setWarning(deadline: number | null) {
   if (warningDeadline === deadline) return;
   warningDeadline = deadline;
   warningListeners.forEach((fn) => fn());
 }
+function setCapNotice(deadline: number | null) {
+  if (capDeadline === deadline) return;
+  capDeadline = deadline;
+  warningListeners.forEach((fn) => fn());
+}
 export function getSsoWarningDeadline(): number | null {
   return warningDeadline;
+}
+export function getSsoCapDeadline(): number | null {
+  return capDeadline;
 }
 export function subscribeSsoWarning(listener: () => void): () => void {
   warningListeners.add(listener);
@@ -129,6 +158,7 @@ export async function endSsoSession(): Promise<void> {
   if (ending || typeof window === "undefined") return;
   ending = true;
   setWarning(null);
+  setCapNotice(null);
   for (const key of ["auth_token", "auth_type", "auth_user", ACTIVITY_KEY]) {
     try { localStorage.removeItem(key); } catch { /* nada */ }
   }
@@ -210,19 +240,32 @@ export function startSsoSessionKeeper(): () => void {
 
   /** Evalúa la sesión y devuelve en cuántos ms conviene volver a evaluar (null: ya no hace falta). */
   const evaluate = (): number | null => {
-    if (!isSsoSession()) { setWarning(null); return null; }
+    if (!isSsoSession()) { setWarning(null); setCapNotice(null); return null; }
     const now = Date.now();
     const shared = readLastActivity();
     if (shared > last) last = shared;
     const token = localStorage.getItem("auth_token");
+    const payload = decodeTokenPayload(token);
     const remaining = tokenRemainingSeconds(token, now);
-    const deadline = idleDeadlineMs(last, decodeTokenPayload(token)?.exp ?? null);
-    if (now >= deadline) { setWarning(null); void endSsoSession(); return null; }
-    const inWarning = warningMsLeft(deadline, now) !== null;
-    setWarning(inWarning ? deadline : null);
-    if (!inWarning && shouldRenew(remaining, last, now)) void renewSsoToken();
-    // Cada segundo mientras corre la cuenta regresiva; si no, cada 30 s, o justo cuando empiece el aviso.
-    return inWarning ? 1000 : Math.min(TICK_MS, Math.max(1000, deadline - SSO_WARNING_MS - now));
+    const cap = sessionCapDeadlineMs(payload);
+    const idleDeadline = idleDeadlineMs(last, payload?.exp ?? null);
+    const deadline = cap === null ? idleDeadline : Math.min(idleDeadline, cap);
+    if (now >= deadline) { setWarning(null); setCapNotice(null); void endSsoSession(); return null; }
+
+    // Si el tope es lo que vence primero (el servidor ya acortó el token hasta él), "Continuar" no serviría: solo el aviso del tope.
+    const capBinds = cap !== null && idleDeadline >= cap - 1000;
+    const inWarning = !capBinds && warningMsLeft(idleDeadline, now) !== null;
+    const inCapNotice = cap !== null && capNoticeMsLeft(cap, now) !== null;
+    setWarning(inWarning ? idleDeadline : null);
+    setCapNotice(inCapNotice ? cap : null);
+    // Con el token ya limitado por el tope, renovar no lo alarga: se evitan peticiones inútiles.
+    if (!inWarning && !capBinds && shouldRenew(remaining, last, now)) void renewSsoToken();
+
+    // Cada segundo mientras corre una cuenta regresiva; si no, cada 30 s o justo cuando empiece el aviso siguiente.
+    if (inWarning) return 1000;
+    const untilIdleWarning = capBinds ? Infinity : idleDeadline - SSO_WARNING_MS - now;
+    const untilCap = cap === null ? Infinity : (inCapNotice ? cap - now : cap - SSO_CAP_WARNING_MS - now);
+    return Math.min(TICK_MS, Math.max(1000, Math.min(untilIdleWarning, untilCap)));
   };
 
   const run = () => {
@@ -263,5 +306,6 @@ export function startSsoSessionKeeper(): () => void {
     window.clearTimeout(timer);
     if (keeperTick === tick) keeperTick = null;
     setWarning(null);
+    setCapNotice(null);
   };
 }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STAFF_SESSION_SECONDS } from "../lib/staff-session";
 
 /**
  * Aviso previo al cierre por inactividad de la sesión iniciada desde el Dashboard: 2 min antes de que venza
@@ -9,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * - Si la renovación falla, el aviso se queda y la sesión termina en su hora.
  *
  * WA-01..02: funciones puras. WA-03..09: el vigilante con reloj simulado y `window`/`localStorage`/`fetch` simulados.
+ * WC-01..06: aviso del tope de 8 h del personal (aviso no modal con cuenta regresiva; "Continuar" no aplica porque no se puede extender).
  */
 const DASHBOARD = "https://dashboard.escuela.test/";
 const MIN = 60_000;
@@ -206,5 +208,111 @@ describe("vigilante con aviso previo", () => {
     stop();
     expect(getSsoWarningDeadline()).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+/** Token de personal: `session_started_at` (segundos) es lo que usa el cliente para saber cuándo llega el tope de 8 h. */
+const staffToken = (expInSeconds: number, startedAgoMs: number) =>
+  `${b64({ alg: "HS256" })}.${b64({ sso: true, type: "user", exp: Math.floor(Date.now() / 1000) + expInSeconds, session_started_at: Math.floor((Date.now() - startedAgoMs) / 1000) })}.firma`;
+const HOUR = 60 * MIN;
+
+describe("tope de 8 h del personal", () => {
+  it("WC-01: el tope sale de session_started_at, solo para personal, y coincide con el del servidor", async () => {
+    const { sessionCapDeadlineMs, capNoticeMsLeft, SSO_STAFF_SESSION_MS, SSO_CAP_WARNING_MS } = await load();
+    expect(SSO_STAFF_SESSION_MS).toBe(STAFF_SESSION_SECONDS * 1000);
+    expect(SSO_CAP_WARNING_MS).toBe(10 * MIN);
+    expect(sessionCapDeadlineMs({ type: "user", session_started_at: 1_000 })).toBe((1_000 + STAFF_SESSION_SECONDS) * 1000);
+    expect(sessionCapDeadlineMs({ type: "guardian", session_started_at: 1_000 })).toBeNull();
+    expect(sessionCapDeadlineMs({ type: "user" })).toBeNull();
+    expect(sessionCapDeadlineMs(null)).toBeNull();
+    const deadline = 100 * MIN;
+    expect(capNoticeMsLeft(deadline, deadline - 10 * MIN - 1)).toBeNull();
+    expect(capNoticeMsLeft(deadline, deadline - 10 * MIN)).toBe(10 * MIN);
+    expect(capNoticeMsLeft(deadline, deadline - 1)).toBe(1);
+    expect(capNoticeMsLeft(deadline, deadline)).toBeNull();
+  });
+
+  it("WC-02: con uso continuo avisa 10 min antes del tope (sin el aviso de inactividad) y al llegar regresa al Dashboard", async () => {
+    // Sesión iniciada hace 7 h: el tope de 8 h cae en T0 + 1 h.
+    store.set("sso_dashboard_url", DASHBOARD);
+    store.set("auth_token", staffToken(3600, 7 * HOUR));
+    store.set("sso_last_activity", String(T0));
+    const { startSsoSessionKeeper, getSsoCapDeadline, getSsoWarningDeadline } = await load();
+    const stop = startSsoSessionKeeper();
+    let idleWarningSeen = false;
+
+    for (let t = 5; t <= 45; t += 5) {
+      await advance(5 * MIN);
+      fire("mousemove");
+      await advance(1_000);
+      idleWarningSeen ||= getSsoWarningDeadline() !== null;
+    }
+    expect(getSsoCapDeadline()).toBeNull();            // T0 + 45 min: todavía falta más de 10 min
+    await advance(4 * MIN);                            // T0 + 49 min
+    expect(getSsoCapDeadline()).toBeNull();
+    await advance(1 * MIN + 2_000);                    // T0 + 50 min
+    expect(getSsoCapDeadline()).toBe(T0 + HOUR);
+
+    await advance(5 * MIN);                            // T0 + 55 min: el uso no quita el aviso del tope
+    fire("mousemove");
+    await advance(1_000);
+    expect(getSsoCapDeadline()).toBe(T0 + HOUR);
+    idleWarningSeen ||= getSsoWarningDeadline() !== null;
+    await advance(4 * MIN + 59_000);                   // T0 + 60 min
+    idleWarningSeen ||= getSsoWarningDeadline() !== null;
+    expect(replace).toHaveBeenCalledWith(DASHBOARD);
+    expect(getSsoCapDeadline()).toBeNull();
+    expect(idleWarningSeen).toBe(false);               // al final no se ofrece "Continuar": no se puede extender el tope
+    stop();
+  });
+
+  it("WC-03: sin uso, el aviso de inactividad sigue saliendo cuando la inactividad llega antes que el tope", async () => {
+    store.set("sso_dashboard_url", DASHBOARD);
+    store.set("auth_token", staffToken(3600, 1 * HOUR));
+    store.set("sso_last_activity", String(T0));
+    const { startSsoSessionKeeper, getSsoCapDeadline, getSsoWarningDeadline } = await load();
+    const stop = startSsoSessionKeeper();
+    await advance(59 * MIN);
+    expect(getSsoWarningDeadline()).toBe(T0 + HOUR);
+    expect(getSsoCapDeadline()).toBeNull();
+    stop();
+  });
+
+  it("WC-04: si inactividad y tope llegan cerca, avisa de inactividad solo cuando esa es la que vence primero", async () => {
+    // Tope en T0 + 70 min y última actividad en T0: la inactividad (T0 + 60) vence primero.
+    store.set("sso_dashboard_url", DASHBOARD);
+    store.set("auth_token", staffToken(3600, 8 * HOUR - 70 * MIN));
+    store.set("sso_last_activity", String(T0));
+    const { startSsoSessionKeeper, getSsoCapDeadline, getSsoWarningDeadline } = await load();
+    const stop = startSsoSessionKeeper();
+    await advance(59 * MIN);
+    expect(getSsoWarningDeadline()).toBe(T0 + HOUR);
+    expect(getSsoCapDeadline()).toBeNull();            // faltan 11 min para el tope
+    await advance(1 * MIN + 1_000);
+    expect(replace).toHaveBeenCalledWith(DASHBOARD);
+    stop();
+  });
+
+  it("WC-05: un tutor (sin el tope de 8 h) nunca recibe el aviso del tope", async () => {
+    store.set("sso_dashboard_url", DASHBOARD);
+    store.set("auth_token", ssoToken(3600));
+    store.set("sso_last_activity", String(T0));
+    const { startSsoSessionKeeper, getSsoCapDeadline } = await load();
+    const stop = startSsoSessionKeeper();
+    await advance(59 * MIN);
+    expect(getSsoCapDeadline()).toBeNull();
+    stop();
+  });
+
+  it("WC-06: con el token ya limitado por el tope no se piden renovaciones inútiles", async () => {
+    store.set("sso_dashboard_url", DASHBOARD);
+    store.set("auth_token", staffToken(3600, 7 * HOUR));
+    store.set("sso_last_activity", String(T0));
+    renewOk();
+    const { startSsoSessionKeeper } = await load();
+    const stop = startSsoSessionKeeper();
+    for (let i = 0; i < 8; i++) { await advance(5 * MIN); fire("mousemove"); }
+    expect(fetchMock).not.toHaveBeenCalled();
+    stop();
   });
 });

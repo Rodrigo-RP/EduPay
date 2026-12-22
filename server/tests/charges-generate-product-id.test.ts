@@ -4,7 +4,7 @@
  * CGP-01  product_id PRIMARIA → charge creado con precio_primaria (verificado en DB)
  * CGP-02  product_id KINDER   → charge creado con precio_kinder   (verificado en DB)
  * CGP-03  product_id con precio 0 para el nivel del alumno → 422
- * CGP-04  product_id de otro campus → 403
+ * CGP-04  product_id de otro campus → 404 (antes 403: revelaba que el producto existe)
  * CGP-05  product_id + monto_manual juntos → precio del catálogo gana (monto_manual ignorado, verificado en DB)
  *
  * Desde P3 (Q-33) el nivel del alumno sale de students.nivel_escolar y no del texto de grado; las fixtures lo declaran.
@@ -233,7 +233,7 @@ describe("Tarea #128 — POST /api/charges/generate con product_id", () => {
     expect(dbRow.rows.length).toBe(0);
   });
 
-  it("CGP-04: product_id de otro campus → 403", async () => {
+  it("CGP-04: product_id de otro campus → 404 (igual que un producto inexistente)", async () => {
     const { status } = await POST(
       "/api/charges/generate",
       tokenAdmin,         // token del campus A
@@ -245,7 +245,7 @@ describe("Tarea #128 — POST /api/charges/generate con product_id", () => {
       },
     );
 
-    expect(status).toBe(403);
+    expect(status).toBe(404);
   });
 
   it("CGP-06: product_id + nivel SECUNDARIA → charge creado con precio_secundaria=550000 (verificado en DB)", async () => {

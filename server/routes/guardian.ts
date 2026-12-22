@@ -34,6 +34,7 @@ import {
   usesConfiguredDueDate,
 } from "../lib/due-date-resolver";
 import { syncBlockReason } from "../lib/bridge-notify/freshness";
+import { publicErrorMessage } from "../lib/public-error";
 
 function sendDueDateResolutionError(res: any, error: unknown): boolean {
   if (!(error instanceof DueDateResolutionError)) return false;
@@ -245,7 +246,7 @@ export async function registerGuardianRoutes(
         return res.status(400).json({ message: "Los cargos seleccionados no son válidos" });
       }
 
-      const stripeConnectAccountId = await getActiveStripeAccountForCampus(campusId);
+      const stripeConnectAccountId = await getActiveStripeAccountForCampus(campusId, tenantId);
       if (!stripeConnectAccountId) {
         return res.status(409).json({
           message: "Tu plantel aún no tiene pagos por transferencia habilitados",
@@ -268,10 +269,11 @@ export async function registerGuardianRoutes(
           `SELECT c.monto_base_centavos, c.beca_aplicada, c.recargo_aplicado_centavos, c.estado,
                   COALESCE(SUM(pa.amount_centavos), 0)::bigint AS ya_pagado
              FROM charges c
+             JOIN students s ON s.id = c.student_id
              LEFT JOIN payment_applications pa ON pa.charge_id = c.id
-            WHERE c.id = $1 AND c.tenant_id = $2
+            WHERE c.id = $1 AND c.tenant_id = $2 AND s.tenant_id = $2 AND s.campus_id = $3
             GROUP BY c.id`,
-          [chargeId, tenantId],
+          [chargeId, tenantId, campusId],
         );
         if (!balance.rows.length) {
           return res.status(404).json({ message: `Cargo ${chargeId} no encontrado` });
@@ -441,7 +443,7 @@ export async function registerGuardianRoutes(
     } catch (error: any) {
       console.error("[guardian/spei-intent] No se pudo crear intento:", error.message);
       return res.status(422).json({
-        message: error.message || "No se pudo preparar la transferencia",
+        message: publicErrorMessage(error, "No se pudo preparar la transferencia"),
       });
     }
   });
@@ -686,20 +688,14 @@ export async function registerGuardianRoutes(
         const productRow = await pool.query(
           `SELECT id, campus_id, tenant_id, nombre, categoria,
                   precio_kinder, precio_primaria, precio_secundaria, precio_bachillerato
-           FROM products WHERE id = $1`,
-          [Number(product_id)],
+           FROM products WHERE id = $1 AND campus_id = $2 AND tenant_id = $3`,
+          [Number(product_id), userCampusId, userTenantId],
         );
+        // Un producto de otro campus o de otra escuela responde igual que uno inexistente.
         if (productRow.rows.length === 0) {
           return res.status(404).json({ message: "Producto no encontrado en el catálogo" });
         }
-        const prod = productRow.rows[0] as any;
-        if (
-          Number(prod.campus_id) !== Number(userCampusId) ||
-          Number(prod.tenant_id) !== Number(userTenantId)
-        ) {
-          return res.status(403).json({ message: "El producto pertenece a otro campus" });
-        }
-        productForPricing = prod;
+        productForPricing = productRow.rows[0] as any;
       }
 
       // Resolver concepto: por nombre para cargos normales, o crear ad-hoc para extraordinarios

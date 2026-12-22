@@ -24,6 +24,7 @@ import { z } from "zod/v4";
 import { integerWithExistingLimits } from "../../shared/zod-compat";
 import jwt from "jsonwebtoken";
 import { wsManager } from "../websocket-manager";
+import { publicErrorMessage } from "../lib/public-error";
 
 const scholarshipCriterionSchema = z.object({
   criterio: z.string().trim().min(1).max(100),
@@ -1636,7 +1637,7 @@ export function registerAdminRoutes(app: Express): void {
       await client.query("COMMIT");
     } catch (error: any) {
       await client.query("ROLLBACK").catch(() => {});
-      return res.status(500).json({ message: error.message || "No se pudo editar la beca" });
+      return res.status(500).json({ message: publicErrorMessage(error, "No se pudo editar la beca") });
     } finally {
       client.release();
     }
@@ -1740,7 +1741,7 @@ export function registerAdminRoutes(app: Express): void {
       await client.query("COMMIT");
     } catch (error: any) {
       await client.query("ROLLBACK").catch(() => {});
-      return res.status(500).json({ message: error.message || "No se pudo cambiar el estado de la beca" });
+      return res.status(500).json({ message: publicErrorMessage(error, "No se pudo cambiar el estado de la beca") });
     } finally {
       client.release();
     }
@@ -1827,7 +1828,7 @@ export function registerAdminRoutes(app: Express): void {
         criterios: criteriaByType.get(Number(type.id)) ?? [],
       })));
     } catch (error: any) {
-      return res.status(500).json({ message: error.message || "No se pudieron consultar los tipos de beca" });
+      return res.status(500).json({ message: publicErrorMessage(error, "No se pudieron consultar los tipos de beca") });
     }
   });
 
@@ -1887,7 +1888,7 @@ export function registerAdminRoutes(app: Express): void {
       await client.query("COMMIT");
     } catch (error: any) {
       await client.query("ROLLBACK").catch(() => {});
-      return res.status(500).json({ message: error.message || "No se pudo crear el tipo de beca" });
+      return res.status(500).json({ message: publicErrorMessage(error, "No se pudo crear el tipo de beca") });
     } finally {
       client.release();
     }
@@ -2015,7 +2016,7 @@ export function registerAdminRoutes(app: Express): void {
       await client.query("COMMIT");
     } catch (error: any) {
       await client.query("ROLLBACK").catch(() => {});
-      return res.status(500).json({ message: error.message || "No se pudo editar el tipo de beca" });
+      return res.status(500).json({ message: publicErrorMessage(error, "No se pudo editar el tipo de beca") });
     } finally {
       client.release();
     }

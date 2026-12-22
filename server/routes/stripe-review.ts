@@ -54,7 +54,7 @@ export function registerStripeReviewRoutes(app: Express) {
       }
       await client.query(
         `UPDATE payment_events SET status='resolved_manual', processed_at=NOW()
-          WHERE id=$1 AND status='requires_review'`, [id]);
+          WHERE id=$1 AND tenant_id=$2 AND status='requires_review'`, [id, user.tenant_id]);
       // Es una resolución administrativa, no la aplicación de un pago.
       // Auditoría y transición juntas: un error revierte ambas y un reintento
       // bajo el mismo lock nunca genera una segunda auditoría.

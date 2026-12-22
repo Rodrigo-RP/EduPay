@@ -119,6 +119,14 @@ export function registerReportesFinancieroRoutes(app: Express): void {
         meses: mesesParam = "12",
       } = req.query as Record<string, string>;
 
+      // Un filtro repetido llega como arreglo y un concepto no numérico como NaN a PostgreSQL (500): ambos son 400.
+      if ([ciclo, fecha_desde, fecha_hasta, concepto, mesesParam].some((v) => v !== undefined && typeof v !== "string")) {
+        return res.status(400).json({ message: "Cada filtro debe indicarse una sola vez" });
+      }
+      if (concepto && (!/^\d{1,9}$/.test(concepto) || Number(concepto) < 1 || Number(concepto) > 2147483647)) {
+        return res.status(400).json({ message: "concepto debe ser un identificador numérico válido" });
+      }
+
       const meses = Math.max(1, Math.min(36, parseInt(mesesParam) || 12));
 
       // ── Parámetros para queries de income (payments) ──────────────────────

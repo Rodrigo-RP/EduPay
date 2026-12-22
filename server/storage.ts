@@ -1693,8 +1693,9 @@ export class DatabaseStorage implements IStorage {
     hasta?: string;
     search?: string;
   }): Promise<{ entries: AuditLogEntry[]; total: number }> {
-    const limitVal  = Math.min(opts?.limit  ?? 50, 200);
-    const offsetVal = opts?.offset ?? 0;
+    // Enteros acotados; viajan como parámetros del SQL, nunca interpolados.
+    const limitVal  = Math.min(Math.max(Math.trunc(Number(opts?.limit ?? 50)) || 50, 1), 200);
+    const offsetVal = Math.max(Math.trunc(Number(opts?.offset ?? 0)) || 0, 0);
 
     // Todos los valores controlados por el usuario se pasan como parámetros
     // vinculados ($n) — nunca como interpolación de string.
@@ -1758,8 +1759,8 @@ export class DatabaseStorage implements IStorage {
          LEFT JOIN guardians g ON g.id = al.guardian_id
          WHERE ${where}
          ORDER BY al.created_at DESC
-         LIMIT ${limitVal} OFFSET ${offsetVal}`,
-        params,
+         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, limitVal, offsetVal],
       ),
     ]);
 

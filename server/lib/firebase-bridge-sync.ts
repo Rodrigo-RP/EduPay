@@ -193,8 +193,8 @@ async function executePlan(client: Queryable, plan: SyncPlan, local: LocalState)
     if (!keys.length) continue;
     const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(", ");
     await client.query(
-      `UPDATE students SET ${sets}, updated_at = now() WHERE id = $${keys.length + 1}`,
-      [...keys.map((k) => (u.fields as Record<string, unknown>)[k]), u.studentId],
+      `UPDATE students SET ${sets}, updated_at = now() WHERE id = $${keys.length + 1} AND tenant_id = $${keys.length + 2}`,
+      [...keys.map((k) => (u.fields as Record<string, unknown>)[k]), u.studentId, tenantId],
     );
   }
 
@@ -224,8 +224,8 @@ async function executePlan(client: Queryable, plan: SyncPlan, local: LocalState)
   for (const d of plan.userDeactivations) {
     await client.query(
       `UPDATE users SET is_active = false, updated_at = now()
-        WHERE id = $1 AND is_active IS DISTINCT FROM false AND COALESCE(is_super_admin, false) = false AND role <> 'super_admin'`,
-      [d.userId],
+        WHERE id = $1 AND tenant_id = $2 AND is_active IS DISTINCT FROM false AND COALESCE(is_super_admin, false) = false AND role <> 'super_admin'`,
+      [d.userId, tenantId],
     );
   }
 }

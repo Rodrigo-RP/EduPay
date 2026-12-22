@@ -448,6 +448,9 @@ export function registerMiscRoutes(app: Express): void {
       const tenantId = req.user?.tenant_id;
       const userId   = req.user?.id;
       const planId   = parseInt(req.params.id);
+      if (!Number.isSafeInteger(planId) || planId <= 0) {
+        return res.status(400).json({ message: "ID de plan inválido" });
+      }
       const { motivo, destino_saldo_pendiente, motivo_condonacion } = req.body;
 
       if (!motivo || String(motivo).trim().length < 10) {
@@ -460,22 +463,17 @@ export function registerMiscRoutes(app: Express): void {
         `SELECT pp.*, s.campus_id AS student_campus_id
            FROM payment_plans pp
            JOIN students s ON s.id = pp.student_id
-          WHERE pp.id = $1`,
-        [planId]
+          WHERE pp.id = $1 AND pp.tenant_id = $2 AND pp.campus_id = $3`,
+        [planId, tenantId, req.user?.campus_id]
       );
+      // Un plan de otra escuela o de otro campus responde igual que uno inexistente: no se revela que existe.
       if ((planRes.rows as any[]).length === 0) {
         return res.status(404).json({ message: "Plan no encontrado" });
       }
       const plan = (planRes.rows as any[])[0];
 
-      if (Number(plan.tenant_id) !== Number(tenantId)) {
-        return res.status(403).json({ message: "Acceso denegado: plan no pertenece a este tenant" });
-      }
-      if (
-        Number(plan.campus_id) !== Number(req.user?.campus_id) ||
-        Number(plan.student_campus_id) !== Number(req.user?.campus_id)
-      ) {
-        return res.status(403).json({ message: "Acceso denegado: plan no pertenece a este campus" });
+      if (Number(plan.student_campus_id) !== Number(req.user?.campus_id)) {
+        return res.status(404).json({ message: "Plan no encontrado" });
       }
       if (plan.estado !== 'activo') {
         return res.status(409).json({ message: "El plan ya está cancelado" });
@@ -1615,14 +1613,32 @@ export function registerMiscRoutes(app: Express): void {
 
       const { limit, offset, desde, hasta, action, entityType, userId, search } = req.query as Record<string, string | undefined>;
 
+      // Los números y las fechas se validan aquí: un valor inválido es 400, no un error de la base de datos.
+      const entero = (v: string | undefined, min: number) => {
+        if (v === undefined || v === "") return { ok: true as const, valor: undefined };
+        if (!/^\d{1,9}$/.test(v) || Number(v) < min) return { ok: false as const, valor: undefined };
+        return { ok: true as const, valor: Number(v) };
+      };
+      const fechaIso = (v: string | undefined) => {
+        if (v === undefined || v === "") return true;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+        const d = new Date(`${v}T00:00:00Z`);
+        return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+      };
+      const limite = entero(limit, 1), desplazamiento = entero(offset, 0), usuario = entero(userId, 1);
+      if (!limite.ok) return res.status(400).json({ message: "limit debe ser un entero positivo" });
+      if (!desplazamiento.ok) return res.status(400).json({ message: "offset debe ser un entero mayor o igual a 0" });
+      if (!usuario.ok) return res.status(400).json({ message: "userId debe ser un entero positivo" });
+      if (!fechaIso(desde) || !fechaIso(hasta)) return res.status(400).json({ message: "Las fechas deben tener el formato AAAA-MM-DD" });
+
       const result = await storage.getAuditLog(tenantId, {
-        limit:      limit  ? Number(limit)  : undefined,
-        offset:     offset ? Number(offset) : undefined,
+        limit:      limite.valor,
+        offset:     desplazamiento.valor,
         desde,
         hasta,
         action,
         entityType,
-        userId:     userId ? Number(userId) : undefined,
+        userId:     usuario.valor,
         search,
       });
 

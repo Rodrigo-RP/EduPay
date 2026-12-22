@@ -16,6 +16,32 @@ export function withAssistantScope<T>(ctx: AssistantScope, operation: () => T): 
 }
 
 /**
+ * ¿Hay en algún FROM una lista de relaciones separadas por coma ("FROM a, b")? El detector de tablas solo mira lo que
+ * sigue a FROM o JOIN, así que la segunda relación quedaría sin acotar. Se recorre cada cláusula FROM hasta su fin
+ * (WHERE, GROUP, ORDER, UNION, paréntesis que cierra...) buscando una coma fuera de paréntesis; las comas dentro de
+ * funciones, listas IN o VALUES no cuentan, ni las de los literales de texto.
+ */
+function hasCommaSeparatedRelations(sql: string): boolean {
+  const text = sql.replace(/'(?:[^']|'')*'/g, "''").replace(/\bEXTRACT\s*\(\s*\w+\s+FROM\s+/gi, "EXTRACT(");
+  const end = /^(?:WHERE|GROUP|ORDER|HAVING|LIMIT|OFFSET|UNION|INTERSECT|EXCEPT|WINDOW|FETCH|FOR|RETURNING)\b/i;
+  for (const from of Array.from(text.matchAll(/\bFROM\b/gi))) {
+    if (/\bDISTINCT\s+$/i.test(text.slice(0, from.index))) continue; // IS DISTINCT FROM no es una cláusula FROM
+    let depth = 0;
+    for (let i = from.index! + 4; i < text.length; i++) {
+      const c = text[i];
+      if (c === "(") depth++;
+      else if (c === ")") { if (depth === 0) break; depth--; }
+      else if (c === ";") break;
+      else if (depth === 0) {
+        if (c === ",") return true;
+        if (!/\w/.test(text[i - 1] ?? " ") && end.test(text.slice(i))) break;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * SQL interno parametrizado, nunca SQL recibido del cliente/LLM.
  * Las CTE acotan las relaciones ANTES de joins, agregados y subconsultas.
  * Se conserva el SQL original y sus parámetros; el ámbito se añade al final.
@@ -26,6 +52,9 @@ export function scopeAssistantRead(sql: string, values: readonly unknown[], ctx:
   if (!/^\s*(SELECT|WITH)\b/i.test(sql) || /\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|ALTER)\b/i.test(sql) ||
     sql.trim().replace(/;$/, "").includes(";")) {
     throw new Error("El lector del asistente sólo admite consultas de lectura");
+  }
+  if (hasCommaSeparatedRelations(sql)) {
+    throw new Error("El lector del asistente no admite relaciones separadas por coma en FROM; usa JOIN");
   }
   const tenant = `$${values.length + 1}::integer`, campus = `$${values.length + 2}::integer`;
   // Datos históricos con tenant nulo sólo se admiten si el padre ya filtrado

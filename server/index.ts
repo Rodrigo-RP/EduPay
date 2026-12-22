@@ -76,7 +76,8 @@ app.use(express.urlencoded({ extended: false, limit: '10mb' }));
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     // Q-23: los errores de subida de archivos (tamaño, tipo) son del cliente: 4xx y no 500.
     const status = err.status || err.statusCode || (err.name === "MulterError" ? (err.code === "LIMIT_FILE_SIZE" ? 413 : 400) : 500);
-    const message = err.message || "Internal Server Error";
+    // Un fallo del servidor (incluidos los de la base de datos) no expone su texto al cliente: se registra abajo.
+    const message = status >= 500 ? "Error interno del servidor" : (err.message || "Solicitud inválida");
 
     res.status(status).json({ message });
     // Antes se volvía a lanzar el error después de responder: Express cerraba el socket y la siguiente petición de la

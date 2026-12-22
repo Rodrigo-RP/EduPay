@@ -15,6 +15,7 @@ import { wsManager } from "../websocket-manager";
 import { authenticateToken, authenticateGuardian, requireSuperAdmin, serializeUser, esmRequire, hasPermissionForUser } from "./shared";
 import { enqueueAuditLog, type AuditLogPayload } from "../audit-retry";
 import { changeInitialPassword, BootstrapError, isInitialPasswordSession } from "../lib/bootstrap";
+import { publicErrorMessage } from "../lib/public-error";
 
 // ── Generador de contraseñas criptográficamente seguro ────────────────────────
 // crypto.randomInt(min, max) usa CSPRNG del SO, sin modulo bias.
@@ -85,7 +86,7 @@ export function registerUserRoutes(app: Express): void {
     } catch (error: any) {
       console.error("Error updating profile:", error);
       res.status(500).json({ 
-        message: "Error actualizando perfil: " + (error.message || "Error desconocido")
+        message: "Error actualizando perfil: " + publicErrorMessage(error, "Error desconocido")
       });
     }
   });

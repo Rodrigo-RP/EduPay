@@ -9,6 +9,7 @@ import { wsManager } from "../websocket-manager";
 import { users, students, guardians, charges, payments, concepts, scholarships, payment_surcharge_rules } from "@shared/schema";
 import { z } from "zod/v4";
 import { registerEmailRuntime } from "../lib/email/runtime";
+import { publicErrorMessage } from "../lib/public-error";
 import type { EmailDatabase } from "../lib/email/repository";
 
 /** Error de negocio al ejecutar un cambio aprobado (por ejemplo, borrar un cargo con pagos). Lleva el código HTTP a responder. */
@@ -396,7 +397,7 @@ export function registerNotificationRoutes(app: Express): void {
     // Acepta el campo específico del tipo (payment_id, charge_id, …) o 'entity_id' genérico
     const rawId = proposedValue[spec.idField] ?? proposedValue['entity_id'];
     const entityId = rawId != null ? Number(rawId) : NaN;
-    if (!Number.isFinite(entityId) || entityId <= 0) {
+    if (!Number.isSafeInteger(entityId) || entityId <= 0 || entityId > 2147483647) {
       throw new Error(
         `proposed_value.${spec.idField} es requerido y debe ser un entero positivo (recibido: ${rawId})`
       );
@@ -462,7 +463,7 @@ export function registerNotificationRoutes(app: Express): void {
         resolvedEntityId   = resolved.entity_id;
         resolvedEntityType = resolved.entity_type;
       } catch (err: any) {
-        return res.status(422).json({ message: err.message });
+        return res.status(422).json({ message: publicErrorMessage(err, "No se pudo validar la entidad de la solicitud") });
       }
 
       // Serializar current_value y proposed_value como JSON si vienen como objetos
@@ -699,33 +700,47 @@ export function registerNotificationRoutes(app: Express): void {
     const { action_type, entity_type, entity_id, requested_data } = approval;
     const requestedData = JSON.parse(requested_data);
 
+    // Toda operación se limita a la escuela de la solicitud: aunque entity_id apuntara a otra escuela
+    // (fila alterada o dato legado), el cambio no la alcanza. Sin fila afectada, el cambio falla y la solicitud
+    // vuelve a quedar pendiente.
+    const tenantId = Number(approval.tenant_id);
+    if (!Number.isSafeInteger(tenantId) || tenantId <= 0) {
+      throw new ApprovalExecutionError("La solicitud no tiene escuela asignada; no se puede aplicar el cambio");
+    }
+    const exigeFila = (filas: unknown[]) => {
+      if (filas.length === 0) throw new ApprovalExecutionError("La entidad no existe o no pertenece a la escuela de la solicitud");
+    };
+
     switch (action_type) {
       case 'modify_scholarship':
         if (entity_type === 'scholarship' && entity_id) {
           // La columna real en la DB es 'porcentaje' (numeric NOT NULL).
           // El schema.ts fue corregido para reflejar esto (2026-08-10).
-          await pool.query(
-            `UPDATE scholarships SET porcentaje = $1, updated_at = now() WHERE id = $2`,
-            [requestedData.percentage, entity_id]
+          const becas = await pool.query(
+            `UPDATE scholarships SET porcentaje = $1, updated_at = now() WHERE id = $2 AND tenant_id = $3 RETURNING id`,
+            [requestedData.percentage, entity_id, tenantId]
           );
+          exigeFila(becas.rows);
         }
         break;
 
       case 'modify_price':
         if (entity_type === 'concept' && entity_id) {
           // Update concept price
-          await db.update(concepts)
+          exigeFila(await db.update(concepts)
             .set({ monto_centavos: requestedData.amount })
-            .where(eq(concepts.id, entity_id));
+            .where(and(eq(concepts.id, entity_id), eq(concepts.tenant_id, tenantId)))
+            .returning({ id: concepts.id }));
         }
         break;
 
       case 'modify_charge_amount':
         if (entity_type === 'charge' && entity_id) {
           // Update charge amount
-          await db.update(charges)
+          exigeFila(await db.update(charges)
             .set({ monto_base_centavos: requestedData.amount })
-            .where(eq(charges.id, entity_id));
+            .where(and(eq(charges.id, entity_id), eq(charges.tenant_id, tenantId)))
+            .returning({ id: charges.id }));
         }
         break;
 
@@ -734,32 +749,37 @@ export function registerNotificationRoutes(app: Express): void {
           // Un cargo con pagos o aplicaciones no se borra: el borrado arrastraría su historial de cobro.
           const conPagos = await pool.query(
             `SELECT (EXISTS (SELECT 1 FROM payments WHERE charge_id = $1)
-                  OR EXISTS (SELECT 1 FROM payment_applications WHERE charge_id = $1)) AS tiene`,
-            [entity_id],
+                  OR EXISTS (SELECT 1 FROM payment_applications WHERE charge_id = $1)) AS tiene
+               FROM charges WHERE id = $1 AND tenant_id = $2`,
+            [entity_id, tenantId],
           );
+          exigeFila(conPagos.rows);
           if (conPagos.rows[0]?.tiene) {
             throw new ApprovalExecutionError("No se puede eliminar un cargo con pagos registrados; cancélalo en lugar de borrarlo");
           }
           // Delete the charge
-          await db.delete(charges)
-            .where(eq(charges.id, entity_id));
+          exigeFila(await db.delete(charges)
+            .where(and(eq(charges.id, entity_id), eq(charges.tenant_id, tenantId)))
+            .returning({ id: charges.id }));
         }
         break;
 
       case 'delete_concept':
         if (entity_type === 'concept' && entity_id) {
           // Delete the concept (only if no charges exist)
-          await db.delete(concepts)
-            .where(eq(concepts.id, entity_id));
+          exigeFila(await db.delete(concepts)
+            .where(and(eq(concepts.id, entity_id), eq(concepts.tenant_id, tenantId)))
+            .returning({ id: concepts.id }));
         }
         break;
 
       case 'modify_payment_due_date':
         if (entity_type === 'charge' && entity_id) {
           // Update charge due date
-          await db.update(charges)
+          exigeFila(await db.update(charges)
             .set({ fecha_vencimiento: requestedData.due_date })
-            .where(eq(charges.id, entity_id));
+            .where(and(eq(charges.id, entity_id), eq(charges.tenant_id, tenantId)))
+            .returning({ id: charges.id }));
         }
         break;
 
@@ -799,9 +819,10 @@ export function registerNotificationRoutes(app: Express): void {
             lateFeeUpdate.monto_fijo_centavos = Number(requestedData.monto_fijo_centavos);
           }
           if (Object.keys(lateFeeUpdate).length > 0) {
-            await db.update(payment_surcharge_rules)
+            exigeFila(await db.update(payment_surcharge_rules)
               .set(lateFeeUpdate)
-              .where(eq(payment_surcharge_rules.id, entity_id));
+              .where(and(eq(payment_surcharge_rules.id, entity_id), eq(payment_surcharge_rules.campus_id, Number(approval.campus_id))))
+              .returning({ id: payment_surcharge_rules.id }));
           }
         }
         break;
@@ -817,9 +838,10 @@ export function registerNotificationRoutes(app: Express): void {
           if (requestedData.tipo !== undefined) conceptUpdate.tipo = requestedData.tipo;
           if (requestedData.periodicidad !== undefined) conceptUpdate.periodicidad = requestedData.periodicidad;
           if (Object.keys(conceptUpdate).length > 0) {
-            await db.update(concepts)
+            exigeFila(await db.update(concepts)
               .set(conceptUpdate)
-              .where(eq(concepts.id, entity_id));
+              .where(and(eq(concepts.id, entity_id), eq(concepts.tenant_id, tenantId)))
+              .returning({ id: concepts.id }));
           }
         }
         break;

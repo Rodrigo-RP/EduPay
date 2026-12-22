@@ -217,7 +217,10 @@ describe("Planes de Pago — hardening de concurrencia y aislamiento", () => {
       motivo: "Intento de cancelar un plan de otro campus",
       destino_saldo_pendiente: "reinstalar",
     });
-    expect(response.status).toBe(403);
+    // 404 y no 403: un plan de otro campus responde igual que uno inexistente (no se revela que existe).
+    expect(response.status).toBe(404);
+    const plan = await pool.query(`SELECT estado FROM payment_plans WHERE id = $1`, [planBId]);
+    expect((plan.rows[0] as any).estado).toBe("activo");
   });
 
   it("H-05: una falla técnica al revisar condonaciones bloquea la operación", async () => {
@@ -325,6 +328,9 @@ describe("Planes de Pago — hardening de concurrencia y aislamiento", () => {
       motivo: "El plan tiene un campus distinto al de su alumno",
       destino_saldo_pendiente: "reinstalar",
     });
-    expect(response.status).toBe(403);
+    // 404 y no 403, por la misma razón que H-04.
+    expect(response.status).toBe(404);
+    const plan = await pool.query(`SELECT estado FROM payment_plans WHERE id = $1`, [inconsistentPlanId]);
+    expect((plan.rows[0] as any).estado).toBe("activo");
   });
 });

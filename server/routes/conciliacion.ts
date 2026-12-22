@@ -1877,18 +1877,14 @@ export function registerConciliacionRoutes(app: Express): void {
       const txLock = await client.query(
         `SELECT id, monto_centavos, referencia, campus_id, estado_conciliacion,
                 clabe_ordenante, nombre_ordenante
-         FROM bank_transactions WHERE id = $1 FOR UPDATE`,
-        [txId]
+         FROM bank_transactions WHERE id = $1 AND campus_id = $2 FOR UPDATE`,
+        [txId, campusId]
       );
       if (!txLock.rows.length) {
         await client.query('ROLLBACK');
         return res.status(404).json({ message: "Transacción no encontrada" });
       }
       const tx = txLock.rows[0] as any;
-      if (tx.campus_id !== campusId) {
-        await client.query('ROLLBACK');
-        return res.status(403).json({ message: "La transacción no pertenece a tu campus" });
-      }
       if (tx.estado_conciliacion !== 'pendiente') {
         await client.query('ROLLBACK');
         return res.status(409).json({ message: `La transacción ya fue ${tx.estado_conciliacion} por otra operación` });

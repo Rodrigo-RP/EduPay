@@ -8,6 +8,7 @@ import type { Express } from "express";
 import { pool } from "../db";
 import { authenticateToken, hasPermissionForUser } from "./shared";
 import { ACTIONS, MODULES } from "@shared/permissions";
+import { publicErrorMessage } from "../lib/public-error";
 
 type ActivityKind =
   | "cobranza"
@@ -183,7 +184,7 @@ export function registerReceivablesRoutes(app: Express): void {
       });
       res.status(201).json(activity);
     } catch (error: any) {
-      res.status(400).json({ message: error.message || "No se pudo programar el seguimiento" });
+      res.status(400).json({ message: publicErrorMessage(error, "No se pudo programar el seguimiento") });
     }
   });
 
@@ -208,7 +209,7 @@ export function registerReceivablesRoutes(app: Express): void {
       });
       res.status(201).json(activity);
     } catch (error: any) {
-      res.status(400).json({ message: error.message || "No se pudo guardar la nota" });
+      res.status(400).json({ message: publicErrorMessage(error, "No se pudo guardar la nota") });
     }
   });
 
@@ -234,7 +235,7 @@ export function registerReceivablesRoutes(app: Express): void {
       });
       res.status(201).json(activity);
     } catch (error: any) {
-      res.status(400).json({ message: error.message || "No se pudo registrar la promesa" });
+      res.status(400).json({ message: publicErrorMessage(error, "No se pudo registrar la promesa") });
     }
   });
 
@@ -267,7 +268,7 @@ export function registerReceivablesRoutes(app: Express): void {
       res.status(201).json({ activities, total: activities.length });
     } catch (error: any) {
       await client.query("ROLLBACK");
-      res.status(400).json({ message: error.message || "No se pudieron registrar los recordatorios" });
+      res.status(400).json({ message: publicErrorMessage(error, "No se pudieron registrar los recordatorios") });
     } finally {
       client.release();
     }
@@ -297,7 +298,7 @@ export function registerReceivablesRoutes(app: Express): void {
       });
       res.status(201).json(activity);
     } catch (error: any) {
-      res.status(400).json({ message: error.message || "No se pudo escalar el caso" });
+      res.status(400).json({ message: publicErrorMessage(error, "No se pudo escalar el caso") });
     }
   });
 
@@ -328,7 +329,7 @@ export function registerReceivablesRoutes(app: Express): void {
       res.status(201).json({ activities, total: activities.length });
     } catch (error: any) {
       await client.query("ROLLBACK");
-      res.status(400).json({ message: error.message || "No se pudo iniciar la cobranza" });
+      res.status(400).json({ message: publicErrorMessage(error, "No se pudo iniciar la cobranza") });
     } finally {
       client.release();
     }

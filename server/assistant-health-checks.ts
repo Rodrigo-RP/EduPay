@@ -179,16 +179,16 @@ export const MODULE_CHECKS: ModuleCheck[] = [
         async run(ctx) {
           try {
             const res = await pool.query(
-              "SELECT COUNT(*) AS cnt FROM concepts WHERE campus_id = $1 AND activo = true",
-              [ctx.campusId]
+              "SELECT COUNT(*) AS cnt FROM concepts WHERE campus_id = $1 AND tenant_id = $2",
+              [ctx.campusId, ctx.tenantId]
             );
             const cnt = parseInt(res.rows[0].cnt, 10);
             return {
               name: "Existen conceptos de cobro",
               ok: cnt > 0,
               detail: cnt === 0
-                ? "No hay conceptos activos — debes configurar al menos uno en Catálogo de Productos antes de generar cargos"
-                : `${cnt} concepto(s) activo(s)`,
+                ? "No hay conceptos de cobro — debes configurar al menos uno en Catálogo de Productos antes de generar cargos"
+                : `${cnt} concepto(s) de cobro`,
               expectedBehavior: "Al menos un concepto activo para poder generar cargos",
             };
           } catch (e: any) {
@@ -368,8 +368,8 @@ export const MODULE_CHECKS: ModuleCheck[] = [
         async run(ctx) {
           try {
             const res = await pool.query(
-              "SELECT COUNT(*) AS cnt FROM approval_notifications WHERE user_id IN (SELECT id FROM users WHERE campus_id = $1)",
-              [ctx.campusId]
+              "SELECT COUNT(*) AS cnt FROM approval_notifications WHERE recipient_id IN (SELECT id FROM users WHERE campus_id = $1 AND tenant_id = $2)",
+              [ctx.campusId, ctx.tenantId]
             );
             return {
               name: "Tabla de notificaciones responde",
@@ -661,7 +661,8 @@ async function auditLayer2_DBIntegrity(moduleId: string, ctx: CheckContext): Pro
       const orphans = await pool.query(
         `SELECT COUNT(*) AS cnt FROM charges c
          LEFT JOIN students s ON c.student_id = s.id
-         WHERE s.id IS NULL`
+         WHERE s.id IS NULL AND c.tenant_id = $1`,
+        [ctx.tenantId]
       );
       const n = parseInt(orphans.rows[0].cnt, 10);
       if (n > 0) issues.push(`${n} cargo(s) sin alumno asociado`);
@@ -672,7 +673,8 @@ async function auditLayer2_DBIntegrity(moduleId: string, ctx: CheckContext): Pro
       const orphanPay = await pool.query(
         `SELECT COUNT(*) AS cnt FROM payments p
          LEFT JOIN charges c ON p.charge_id = c.id
-         WHERE c.id IS NULL`
+         WHERE c.id IS NULL AND p.tenant_id = $1`,
+        [ctx.tenantId]
       );
       const n = parseInt(orphanPay.rows[0].cnt, 10);
       if (n > 0) issues.push(`${n} pago(s) sin cargo asociado`);
@@ -683,7 +685,8 @@ async function auditLayer2_DBIntegrity(moduleId: string, ctx: CheckContext): Pro
       const orphanSch = await pool.query(
         `SELECT COUNT(*) AS cnt FROM scholarships s
          LEFT JOIN students st ON s.student_id = st.id
-         WHERE st.id IS NULL`
+         WHERE st.id IS NULL AND s.tenant_id = $1`,
+        [ctx.tenantId]
       );
       const n = parseInt(orphanSch.rows[0].cnt, 10);
       if (n > 0) issues.push(`${n} beca(s) sin alumno asociado`);

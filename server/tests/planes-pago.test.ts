@@ -656,7 +656,7 @@ describe("Planes de Pago — ADR-002", () => {
     expect(r.body.message).toContain("10 caracteres");
   });
 
-  it("Cancelar plan ajeno → 403", async () => {
+  it("Cancelar plan ajeno → 404 (igual que un plan inexistente)", async () => {
     // Crear plan en tenant A y cancelar con token B
     const chId = await mkCharge(30_000);
     const rCreate = await post("/api/planes-pago", {
@@ -672,7 +672,9 @@ describe("Planes de Pago — ADR-002", () => {
       motivo: "Intento de cancelación desde tenant incorrecto",
       destino_saldo_pendiente: "reinstalar",
     }, tokenB);
-    expect(r.status).toBe(403);
+    expect(r.status).toBe(404);
+    const plan = await pool.query(`SELECT estado FROM payment_plans WHERE id = $1`, [planId]);
+    expect((plan.rows[0] as any).estado).toBe("activo");
   });
 
   it("Cancelar plan ya cancelado → 409", async () => {

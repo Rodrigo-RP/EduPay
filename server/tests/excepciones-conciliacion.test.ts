@@ -559,7 +559,7 @@ describe("Excepciones de Conciliación — motor financiero", () => {
 
   // ─── CROSS-CAMPUS ─────────────────────────────────────────────────────────
 
-  it("bank_tx de campus ajeno → 403", async () => {
+  it("bank_tx de campus ajeno → 404 (igual que una transacción inexistente) y no se toca", async () => {
     // Insertar bank_tx para el campus real 48 (no pertenece al token de prueba)
     const r = await pool.query(
       `INSERT INTO bank_transactions
@@ -575,7 +575,9 @@ describe("Excepciones de Conciliación — motor financiero", () => {
         { accion: "descartar", motivo: "Intento cross-campus" },
         token  // token apunta a campusId de prueba, no al 48
       );
-      expect(resp.status).toBe(403);
+      expect(resp.status).toBe(404);
+      const intacta = await pool.query("SELECT estado_conciliacion FROM bank_transactions WHERE id=$1", [foreignTxId]);
+      expect((intacta.rows[0] as any).estado_conciliacion).toBe("pendiente");
     } finally {
       await pool.query("DELETE FROM bank_transactions WHERE id=$1", [foreignTxId]).catch(() => {});
     }

@@ -157,7 +157,7 @@ export async function exchangeAssertion(
     // Misma forma de claims que `signStaffSession` (staff-session.ts) más `sso: true`: el middleware exige
     // password_version y session_started_at, y solo da acceso a datos de negocio con twofa_verified.
     // Cada token dura lo que tolera la inactividad y se renueva con uso (ver `renewSsoSession`);
-    // el tope absoluto desde la entrada lo da `session_started_at`.
+    // `session_started_at` conserva el inicio para el límite general de 8 h del personal.
     const expiresInSeconds = ssoTokenSeconds("user", sessionStartedAt, cfg, sessionStartedAt);
     const token = jwt.sign(
       { id: u.id, email: u.email, role: u.role, campus_id: u.campus_id, tenant_id: u.tenant_id, is_super_admin: u.is_super_admin, type: "user", sso: true,
@@ -198,7 +198,7 @@ export async function exchangeAssertion(
  * inactividad cierra la sesión sin que el cliente tenga que cooperar.
  *
  * Reglas de cada renovación:
- *  - nunca pasa del tope absoluto contado desde la entrada (`session_started_at`);
+ *  - no hay tope de duración del SSO: con uso se renueva sin límite; solo el personal respeta las 8 h generales del sistema;
  *  - la identidad sigue vinculada y la cuenta sigue activa (quitar el acceso en EduPay corta la sesión);
  *  - el rol, el campus y la escuela se releen de la base, así un cambio de rol aplica en la siguiente renovación;
  *  - el 2FA ya verificado se conserva (no se vuelve a pedir dentro de la misma sesión).

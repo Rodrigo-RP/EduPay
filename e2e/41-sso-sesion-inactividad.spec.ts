@@ -8,7 +8,7 @@
  * Solo corre contra la base desechable local (edupay_ci, marcada edupay:test): nunca contra producción.
  *
  * El reloj del navegador se adelanta con `page.clock`; el del servidor no. Por eso las pruebas de tiempo largo
- * (más de 1 h de uso continuo) y el tope de 4 h se cubren en las pruebas aisladas del servidor, no aquí.
+ * (más de 1 h de uso continuo) y que no haya tope absoluto se cubren en las pruebas aisladas del servidor, no aquí.
  */
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
@@ -125,6 +125,56 @@ test.describe("SSO: sesión por inactividad y regreso al Dashboard", () => {
     await page.waitForURL(DASHBOARD_URL, { timeout: 20_000 });
     expect(await storedToken(page)).toBeNull();
     expect(await page.evaluate(() => localStorage.getItem("sso_last_activity"))).toBeNull();
+  });
+
+  test("a los 58 min sin uso aparece la cuenta regresiva y, si no se continúa, cierra y regresa al Dashboard", async ({ page }) => {
+    await page.clock.install();
+    await enterBySso(page);
+    const dialog = page.getByTestId("session-expiry-warning");
+    await expect(dialog).toBeHidden();
+
+    await page.clock.fastForward(58 * 60 * 1000);
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    await expect(dialog).toContainText("Tu sesión está por cerrarse");
+    await expect(page.getByTestId("session-expiry-countdown")).toHaveText(/^[0-2]:\d\d$/);
+    // Un movimiento incidental del ratón no extiende la sesión: solo el botón.
+    await page.mouse.move(200, 200);
+    await page.mouse.move(320, 260);
+    await expect(dialog).toBeVisible();
+
+    await page.clock.fastForward(2 * 60 * 1000 + 5_000);
+    await page.waitForURL(DASHBOARD_URL, { timeout: 20_000 });
+    expect(await storedToken(page)).toBeNull();
+  });
+
+  test("'Continuar' en el aviso renueva la sesión y retira la cuenta regresiva", async ({ page }) => {
+    await page.clock.install();
+    await enterBySso(page);
+    // El reloj del servidor no avanza: la renovación real se reenvía con el vencimiento corrido los mismos 58 min que el navegador.
+    let renewals = 0;
+    await page.route("**/api/auth/sso/renew", async (route) => {
+      const real = await route.fetch();
+      const body = await real.json();
+      const claims = jwt.decode(body.token) as any;
+      renewals++;
+      await route.fulfill({ response: real, json: { ...body, token: jwt.sign({ ...claims, exp: claims.exp + 58 * 60 }, process.env.JWT_SECRET!) } });
+    });
+
+    await page.clock.fastForward(58 * 60 * 1000);
+    const dialog = page.getByTestId("session-expiry-warning");
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const before = (await storedToken(page))!;
+
+    await page.getByTestId("session-expiry-continue").click();
+    await expect(dialog).toBeHidden({ timeout: 10_000 });
+    expect(renewals).toBeGreaterThanOrEqual(1);
+    expect(await storedToken(page)).not.toBe(before);
+    expect(page.url()).toContain("portal-3clics");
+
+    // Cinco minutos después sigue sin aviso ni cierre: la hora de inactividad se reinició.
+    await page.clock.fastForward(5 * 60 * 1000);
+    await expect(dialog).toBeHidden();
+    expect(page.url()).toContain("portal-3clics");
   });
 
   test("sin uso durante más de 1 h regresa al Dashboard aunque la configuración del servidor no responda", async ({ page }) => {

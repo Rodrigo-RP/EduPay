@@ -224,9 +224,10 @@ describe("Canje de la aserción por una sesión", () => {
   });
 });
 
-describe("Sesión con inactividad de 1 h y tope absoluto", () => {
+describe("Sesión que solo termina por 1 h de inactividad", () => {
+  // SSO_SESSION_TTL_MINUTES ya no existe: aunque el entorno aún lo traiga (con el valor que cortaba la sesión a la hora), se ignora.
   const CAP_CFG = (() => {
-    const r = loadSsoConfig({ ...ENV, SSO_SESSION_TTL_MINUTES: "240", SSO_IDLE_MINUTES: "60" } as NodeJS.ProcessEnv);
+    const r = loadSsoConfig({ ...ENV, SSO_SESSION_TTL_MINUTES: "60", SSO_IDLE_MINUTES: "60" } as NodeJS.ProcessEnv);
     if (!r.ok) throw new Error("config de prueba inválida");
     return r.config;
   })();
@@ -246,17 +247,27 @@ describe("Sesión con inactividad de 1 h y tope absoluto", () => {
     expect(hi.ok && hi.config.idleMinutes).toBe(240);
   });
 
-  it("cada token vive la ventana de inactividad y nunca pasa del tope", () => {
+  it("la configuración ya no tiene tope absoluto propio del SSO", () => {
+    expect(CAP_CFG).not.toHaveProperty("sessionTtlMinutes");
+  });
+
+  it("una sesión en uso no se corta por el tiempo transcurrido: cada token vale la ventana de inactividad", () => {
     const now = 1_000_000;
     expect(ssoTokenSeconds("user", now, CAP_CFG, now)).toBe(3600);
+    // Con 1, 3 y 7 h desde la entrada (y con SSO_SESSION_TTL_MINUTES=60 en el entorno) el token sigue renovándose.
+    expect(ssoTokenSeconds("user", now - 3600, CAP_CFG, now)).toBe(3600);
     expect(ssoTokenSeconds("user", now - 3 * 3600, CAP_CFG, now)).toBe(3600);
-    // Faltan 10 min para las 4 h: el token se acorta al tope.
-    expect(ssoTokenSeconds("user", now - (240 - 10) * 60, CAP_CFG, now)).toBe(600);
-    // Tope alcanzado o pasado: no se renueva.
-    expect(ssoTokenSeconds("user", now - 240 * 60, CAP_CFG, now)).toBe(0);
-    expect(ssoTokenSeconds("guardian", now - 5 * 3600, CAP_CFG, now)).toBe(0);
+    expect(ssoTokenSeconds("user", now - 7 * 3600, CAP_CFG, now)).toBe(3600);
+    expect(ssoTokenSeconds("guardian", now - 5 * 3600, CAP_CFG, now)).toBe(3600);
+    expect(ssoTokenSeconds("guardian", now - 48 * 3600, CAP_CFG, now)).toBe(3600);
     // Un inicio de sesión del futuro no sirve.
     expect(ssoTokenSeconds("user", now + 3600, CAP_CFG, now)).toBe(0);
+  });
+
+  it("el personal conserva el límite general del sistema de 8 h (no es del SSO)", () => {
+    const now = 1_000_000;
+    expect(ssoTokenSeconds("user", now - (8 * 60 - 10) * 60, CAP_CFG, now)).toBe(600);
+    expect(ssoTokenSeconds("user", now - 8 * 3600, CAP_CFG, now)).toBe(0);
   });
 
   it("el canje entrega un token de 1 h, no de 4", async () => {
@@ -280,11 +291,20 @@ describe("Sesión con inactividad de 1 h y tope absoluto", () => {
     expect((jwt.decode(out.token) as any).role).toBe("contador_general");
   });
 
-  it("al acercarse el tope el token se acorta; en el tope ya no se renueva", async () => {
-    const near = await renewSsoSession(jwt.decode(staffToken({ session_started_at: NOW() - (240 - 5) * 60 })) as any, CAP_CFG);
+  it("renueva sin importar cuánto lleve la sesión (4 h, 5 h) mientras haya uso", async () => {
+    for (const hours of [2, 4, 5]) {
+      const out = await renewSsoSession(jwt.decode(staffToken({ session_started_at: NOW() - hours * 3600 })) as any, CAP_CFG);
+      expect(out.expiresInSeconds).toBe(3600);
+    }
+    const tutor = await renewSsoSession(jwt.decode(guardianToken({ session_started_at: NOW() - 5 * 3600 })) as any, CAP_CFG);
+    expect(tutor.expiresInSeconds).toBe(3600);
+  });
+
+  it("al acercarse a las 8 h del personal el token se acorta; pasadas, ya no se renueva", async () => {
+    const near = await renewSsoSession(jwt.decode(staffToken({ session_started_at: NOW() - (8 * 60 - 5) * 60 })) as any, CAP_CFG);
     expect(near.expiresInSeconds).toBeGreaterThan(0);
     expect(near.expiresInSeconds).toBeLessThanOrEqual(300);
-    await expect(renewSsoSession(jwt.decode(staffToken({ session_started_at: NOW() - 241 * 60 })) as any, CAP_CFG))
+    await expect(renewSsoSession(jwt.decode(staffToken({ session_started_at: NOW() - (8 * 60 + 1) * 60 })) as any, CAP_CFG))
       .rejects.toMatchObject({ code: "session_ended" });
   });
 
@@ -318,7 +338,7 @@ describe("Sesión con inactividad de 1 h y tope absoluto", () => {
       const s = app.listen(0, "127.0.0.1", () => resolve({ s, url: `http://127.0.0.1:${(s.address() as AddressInfo).port}` }));
     });
     beforeAll(async () => {
-      const a = await boot({ ...ENV, SSO_SESSION_TTL_MINUTES: "240" } as NodeJS.ProcessEnv); server = a.s; base = a.url;
+      const a = await boot({ ...ENV, SSO_SESSION_TTL_MINUTES: "60" } as NodeJS.ProcessEnv); server = a.s; base = a.url;
       const b = await boot({} as NodeJS.ProcessEnv); offServer = b.s; offBase = b.url;
     });
     afterAll(async () => { await new Promise(r => server.close(r)); await new Promise(r => offServer.close(r)); });
@@ -344,8 +364,13 @@ describe("Sesión con inactividad de 1 h y tope absoluto", () => {
       expect(normal.status).toBe(400);
       expect((await normal.json()).code).toBe("SSO_INVALID_REQUEST");
     });
-    it("pasado el tope absoluto responde 401 y pide entrar de nuevo", async () => {
+    it("una sesión con más de 4 h desde la entrada sigue renovándose mientras el token no haya vencido", async () => {
       const r = await renew(base, staffToken({ session_started_at: NOW() - 250 * 60 }));
+      expect(r.status).toBe(200);
+      expect((await r.json()).expires_in).toBe(3600);
+    });
+    it("pasadas las 8 h del personal (límite general del sistema) responde 401 y pide entrar de nuevo", async () => {
+      const r = await renew(base, staffToken({ session_started_at: NOW() - 9 * 3600 }));
       expect(r.status).toBe(401);
       expect((await r.json()).code).toBe("SSO_SESSION_ENDED");
     });

@@ -10,6 +10,7 @@ import { InstitutionProvider } from "@/hooks/use-institution";
 import { RealTimeProvider } from "@/components/RealTimeProvider";
 import { GraduationCap } from "lucide-react";
 import LoginGate from "@/components/login-gate";
+import SessionExpiryWarning from "@/components/session-expiry-warning";
 import { EMERGENCY_PATH } from "@/lib/sso-only";
 import Header from "@/components/layout/header";
 import Sidebar from "@/components/layout/sidebar";
@@ -227,6 +228,7 @@ function App() {
                     <Route component={AuthenticatedRoutes} />
                   </Switch>
                   <Toaster />
+                  <SessionExpiryWarning />
                 </div>
               </TooltipProvider>
             </RealTimeProvider>

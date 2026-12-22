@@ -45,7 +45,7 @@ function sendSsoError(res: Response, err: unknown, context: string): Response {
 export function registerSsoRoutes(app: Express, env: NodeJS.ProcessEnv = process.env): void {
   let cached: { key: string; result: ReturnType<typeof loadSsoConfig> } | null = null;
   const getConfig = () => {
-    const key = [env.SSO_ENABLED, env.SSO_PUBLIC_KEY, env.SSO_ISSUER, env.SSO_AUDIENCE, env.SSO_SESSION_TTL_MINUTES, env.SSO_IDLE_MINUTES, env.SSO_ASSERTION_MAX_AGE_SECONDS].join("|");
+    const key = [env.SSO_ENABLED, env.SSO_PUBLIC_KEY, env.SSO_ISSUER, env.SSO_AUDIENCE, env.SSO_IDLE_MINUTES, env.SSO_ASSERTION_MAX_AGE_SECONDS].join("|");
     if (!cached || cached.key !== key) cached = { key, result: loadSsoConfig(env) };
     return cached.result;
   };
@@ -99,7 +99,7 @@ export function registerSsoRoutes(app: Express, env: NodeJS.ProcessEnv = process
   // ── Renovación de una sesión SSO con uso ──────────────────────────────────────────────────────
   // El cliente la pide mientras la persona usa EduPay. Solo renueva un token que NO ha vencido: pasada la
   // ventana de inactividad el token vence solo y no hay forma de revivirlo; hay que entrar desde el Dashboard.
-  // Nunca pasa del tope absoluto de la sesión (ver `renewSsoSession`).
+  // No hay tope de duración propio del SSO: con uso se renueva (ver `renewSsoSession`).
   app.post("/api/auth/sso/renew", async (req, res) => {
     const cfg = requireConfig(res);
     if (!cfg) return;

@@ -3,13 +3,17 @@
  *
  * - Cada token de EduPay vale 1 hora. Mientras la persona usa EduPay (mouse, teclado, toque o desplazamiento)
  *   se renueva en POST /api/auth/sso/renew. Sin uso, el token vence solo y no se puede revivir.
- * - El servidor impone además el tope absoluto de la sesión desde la entrada (4 h en producción).
+ * - El SSO no tiene tope de duración: una sesión en uso se renueva sin límite (solo rige el límite general de 8 h del personal).
  * - Las consultas automáticas en segundo plano NO cuentan como uso: solo la interacción de la persona.
  * - La última actividad se comparte entre pestañas por localStorage.
+ * - Aviso previo: 2 min antes de que la sesión venza por inactividad se muestra una cuenta regresiva
+ *   (componente SessionExpiryWarning). Con el aviso visible solo el botón "Continuar" extiende la sesión.
  */
 import { storedDashboardUrl, safeDashboardUrl } from "./dashboard-link";
 
 export const SSO_IDLE_MS = 60 * 60 * 1000;
+/** El aviso de cierre aparece cuando faltan 2 min o menos para que la sesión venza. */
+export const SSO_WARNING_MS = 2 * 60 * 1000;
 /** Se renueva cuando al token le quedan menos de 50 min (o sea, como mucho cada 10 min de uso). */
 export const SSO_RENEW_BELOW_SECONDS = 50 * 60;
 /** Solo se renueva si hubo uso en los últimos 5 min. */
@@ -49,6 +53,34 @@ export function tokenRemainingSeconds(token: string | null, nowMs = Date.now()):
 
 export function isIdle(lastActivityMs: number, nowMs = Date.now()): boolean {
   return nowMs - lastActivityMs >= SSO_IDLE_MS;
+}
+
+/** Momento en que la sesión vence sin uso: lo primero entre 1 h desde la última actividad y el vencimiento del token. */
+export function idleDeadlineMs(lastActivityMs: number, tokenExpSeconds: number | null): number {
+  const byIdle = lastActivityMs + SSO_IDLE_MS;
+  return typeof tokenExpSeconds === "number" ? Math.min(byIdle, tokenExpSeconds * 1000) : byIdle;
+}
+
+/** Milisegundos que faltan si ya está en la ventana del aviso (los últimos 2 min); null si falta más o ya venció. */
+export function warningMsLeft(deadlineMs: number, nowMs = Date.now()): number | null {
+  const left = deadlineMs - nowMs;
+  return left > 0 && left <= SSO_WARNING_MS ? left : null;
+}
+
+// Estado del aviso para la interfaz: momento de vencimiento mientras el aviso esté visible; null si no hay aviso.
+let warningDeadline: number | null = null;
+const warningListeners = new Set<() => void>();
+function setWarning(deadline: number | null) {
+  if (warningDeadline === deadline) return;
+  warningDeadline = deadline;
+  warningListeners.forEach((fn) => fn());
+}
+export function getSsoWarningDeadline(): number | null {
+  return warningDeadline;
+}
+export function subscribeSsoWarning(listener: () => void): () => void {
+  warningListeners.add(listener);
+  return () => { warningListeners.delete(listener); };
 }
 
 /** Renovar solo si hubo uso reciente y al token le queda poco. */
@@ -96,6 +128,7 @@ const CONFIG_TIMEOUT_MS = 4000;
 export async function endSsoSession(): Promise<void> {
   if (ending || typeof window === "undefined") return;
   ending = true;
+  setWarning(null);
   for (const key of ["auth_token", "auth_type", "auth_user", ACTIVITY_KEY]) {
     try { localStorage.removeItem(key); } catch { /* nada */ }
   }
@@ -147,6 +180,20 @@ export async function recoverRealtimeAfterExpiry(): Promise<"reconnect" | "ended
   return result === "ended" ? "ended" : "reconnect";
 }
 
+// Permite que "Continuar" fuerce una evaluación inmediata del vigilante activo.
+let keeperTick: (() => void) | null = null;
+
+/**
+ * "Continuar" del aviso de cierre: cuenta como uso, pide un token nuevo y reevalúa. Si la renovación falla
+ * (red caída), el aviso se queda y la sesión termina en su hora; si el servidor dice que la sesión ya terminó, se cierra.
+ */
+export async function extendSsoSession(): Promise<RenewResult> {
+  writeLastActivity(Date.now());
+  const result = await renewSsoToken();
+  keeperTick?.();
+  return result;
+}
+
 /** Arranca el vigilante de la sesión SSO; devuelve la función que lo detiene. */
 export function startSsoSessionKeeper(): () => void {
   if (typeof window === "undefined" || !isSsoSession()) return () => undefined;
@@ -158,41 +205,63 @@ export function startSsoSessionKeeper(): () => void {
   if (isIdle(last)) { void endSsoSession(); return () => undefined; }
 
   let lastWritten = last;
+  let timer: number | undefined;
+  let stopped = false;
 
-  const evaluate = () => {
-    if (!isSsoSession()) return;
+  /** Evalúa la sesión y devuelve en cuántos ms conviene volver a evaluar (null: ya no hace falta). */
+  const evaluate = (): number | null => {
+    if (!isSsoSession()) { setWarning(null); return null; }
     const now = Date.now();
     const shared = readLastActivity();
     if (shared > last) last = shared;
-    const remaining = tokenRemainingSeconds(localStorage.getItem("auth_token"), now);
-    if (isIdle(last, now) || (remaining !== null && remaining <= 0)) { void endSsoSession(); return; }
-    if (shouldRenew(remaining, last, now)) void renewSsoToken();
+    const token = localStorage.getItem("auth_token");
+    const remaining = tokenRemainingSeconds(token, now);
+    const deadline = idleDeadlineMs(last, decodeTokenPayload(token)?.exp ?? null);
+    if (now >= deadline) { setWarning(null); void endSsoSession(); return null; }
+    const inWarning = warningMsLeft(deadline, now) !== null;
+    setWarning(inWarning ? deadline : null);
+    if (!inWarning && shouldRenew(remaining, last, now)) void renewSsoToken();
+    // Cada segundo mientras corre la cuenta regresiva; si no, cada 30 s, o justo cuando empiece el aviso.
+    return inWarning ? 1000 : Math.min(TICK_MS, Math.max(1000, deadline - SSO_WARNING_MS - now));
   };
 
+  const run = () => {
+    if (stopped) return;
+    const next = evaluate();
+    if (next !== null) timer = window.setTimeout(run, next);
+  };
+  const tick = () => { window.clearTimeout(timer); run(); };
+  keeperTick = tick;
+
   const onActivity = () => {
+    // Con el aviso visible solo cuenta el botón "Continuar": un movimiento incidental no extiende la sesión.
+    if (warningDeadline !== null) return;
     const now = Date.now();
     last = now;
     if (now - lastWritten >= ACTIVITY_WRITE_EVERY_MS) {
       lastWritten = now;
       writeLastActivity(now);
-      evaluate();
+      tick();
     }
   };
 
   // Otra pestaña cerró la sesión (inactividad, tope o "Cerrar sesión"): esta también regresa al Dashboard, en lugar de
-  // seguir sin token hasta su próxima petición. Un cambio de token (renovación) no cierra nada.
+  // seguir sin token hasta su próxima petición. Una renovación o actividad en otra pestaña solo reevalúa (retira el aviso).
   const onStorage = (event: StorageEvent) => {
-    if (event.key === "auth_token" && event.newValue === null) void endSsoSession();
+    if (event.key === "auth_token" && event.newValue === null) { void endSsoSession(); return; }
+    if (event.key === "auth_token" || event.key === ACTIVITY_KEY) tick();
   };
 
   for (const type of ACTIVITY_EVENTS) window.addEventListener(type, onActivity, { passive: true });
   window.addEventListener("storage", onStorage);
-  const timer = window.setInterval(evaluate, TICK_MS);
-  evaluate();
+  run();
 
   return () => {
+    stopped = true;
     for (const type of ACTIVITY_EVENTS) window.removeEventListener(type, onActivity);
     window.removeEventListener("storage", onStorage);
-    window.clearInterval(timer);
+    window.clearTimeout(timer);
+    if (keeperTick === tick) keeperTick = null;
+    setWarning(null);
   };
 }

@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { apiRequest } from "@/lib/queryClient";
 import { redirectGuardianToLogin } from "@/lib/guardian-session";
-import { isSsoSession, endSsoSession, startSsoSessionKeeper, clearSsoActivity } from "@/lib/sso-session";
+import { isSsoSession, wasSsoSession, endSsoSession, startSsoSessionKeeper, clearSsoActivity } from "@/lib/sso-session";
 import { storedDashboardUrl, fetchDashboardUrl } from "@/lib/dashboard-link";
 
 interface User {
@@ -55,9 +55,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const clearInvalidSession = () => {
       // Una sesión iniciada desde el Dashboard que termina (inactividad, tope, baja) regresa al Dashboard.
-      if (isSsoSession()) {
-        setUser(null);
-        setGuardian(null);
+      // No se vacía el estado antes de salir: con `user` en null la pantalla mostraría un instante el inicio de sesión de EduPay.
+      if (isSsoSession() || wasSsoSession()) {
         void endSsoSession();
         return;
       }

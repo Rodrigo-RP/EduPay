@@ -1,5 +1,6 @@
 // Utility functions for authentication and token management
 import { useToast } from "@/hooks/use-toast";
+import { isSsoToken, endSsoSession } from "@/lib/sso-session";
 
 export const getAuthToken = (): string | null => {
   return localStorage.getItem('auth_token');
@@ -16,6 +17,11 @@ export const isTokenExpired = (token: string): boolean => {
 };
 
 export const handleAuthError = (response: Response): boolean => {
+  // Sesión iniciada desde el Dashboard: al terminar se regresa al Dashboard, nunca a un inicio de sesión de EduPay.
+  if (response.status === 401 && isSsoToken(getAuthToken())) {
+    void endSsoSession();
+    return true;
+  }
   if (response.status === 401 || response.status === 403) {
     localStorage.removeItem('auth_token');
     window.location.href = '/login';
@@ -57,6 +63,23 @@ export const createAuthenticatedRequest = async (
   
   if (!token) {
     throw new Error('No hay sesión activa');
+  }
+
+  // Una sesión del Dashboard no se refresca con /api/auth/refresh (el servidor la rechaza): la renueva el vigilante
+  // con uso, y si ya terminó se regresa al Dashboard.
+  if (isSsoToken(token)) {
+    if (isTokenExpired(token)) {
+      await endSsoSession();
+      throw new Error('Sesión expirada');
+    }
+    const ssoHeaders = new Headers(options.headers);
+    ssoHeaders.set('Authorization', `Bearer ${token}`);
+    const ssoResponse = await fetch(url, { ...options, headers: ssoHeaders });
+    if (ssoResponse.status === 401) {
+      await endSsoSession();
+      throw new Error('Sesión expirada');
+    }
+    return ssoResponse;
   }
 
   // If token is expired, try to refresh it

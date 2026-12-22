@@ -7,6 +7,8 @@
  * - Las consultas automáticas en segundo plano NO cuentan como uso: solo la interacción de la persona.
  * - La última actividad se comparte entre pestañas por localStorage.
  */
+import { storedDashboardUrl, safeDashboardUrl } from "./dashboard-link";
+
 export const SSO_IDLE_MS = 60 * 60 * 1000;
 /** Se renueva cuando al token le quedan menos de 50 min (o sea, como mucho cada 10 min de uso). */
 export const SSO_RENEW_BELOW_SECONDS = 50 * 60;
@@ -77,21 +79,38 @@ export function clearSsoActivity(): void {
 }
 
 let ending = false;
+/** Esta pestaña vivió una sesión del Dashboard: si pierde el token por cualquier vía, también regresa al Dashboard. */
+let startedAsSso = false;
 
-/** Cierra la sesión local y regresa al Dashboard (o a la raíz de EduPay si no se conoce su URL). */
+export function wasSsoSession(): boolean {
+  return startedAsSso;
+}
+
+const CONFIG_TIMEOUT_MS = 4000;
+
+/**
+ * Cierra la sesión local y regresa al Dashboard. Nunca deja a la persona en el inicio de sesión de EduPay:
+ * la URL del Dashboard se guardó al entrar, así que el regreso es inmediato y no depende de la red. Solo si no está
+ * guardada se consulta la configuración del servidor (con tope de tiempo) y, como último recurso, se va a la raíz.
+ */
 export async function endSsoSession(): Promise<void> {
   if (ending || typeof window === "undefined") return;
   ending = true;
   for (const key of ["auth_token", "auth_type", "auth_user", ACTIVITY_KEY]) {
     try { localStorage.removeItem(key); } catch { /* nada */ }
   }
+  const stored = storedDashboardUrl();
+  if (stored) { window.location.replace(stored); return; }
   let target = "/";
   try {
-    const res = await fetch("/api/auth/sso/config", { cache: "no-store" });
-    const cfg = await res.json();
-    if (typeof cfg?.dashboard_url === "string") target = cfg.dashboard_url;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), CONFIG_TIMEOUT_MS);
+    try {
+      const res = await fetch("/api/auth/sso/config", { cache: "no-store", signal: controller.signal });
+      target = safeDashboardUrl(await res.json()) ?? target;
+    } finally { window.clearTimeout(timer); }
   } catch { /* se queda en EduPay */ }
-  window.location.href = target;
+  window.location.replace(target);
 }
 
 export type RenewResult = "renewed" | "ended" | "error";
@@ -131,6 +150,7 @@ export async function recoverRealtimeAfterExpiry(): Promise<"reconnect" | "ended
 /** Arranca el vigilante de la sesión SSO; devuelve la función que lo detiene. */
 export function startSsoSessionKeeper(): () => void {
   if (typeof window === "undefined" || !isSsoSession()) return () => undefined;
+  startedAsSso = true;
 
   // Una pestaña que se abre tras más de una hora sin uso no debe revivir la sesión.
   let last = readLastActivity();
@@ -159,12 +179,20 @@ export function startSsoSessionKeeper(): () => void {
     }
   };
 
+  // Otra pestaña cerró la sesión (inactividad, tope o "Cerrar sesión"): esta también regresa al Dashboard, en lugar de
+  // seguir sin token hasta su próxima petición. Un cambio de token (renovación) no cierra nada.
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === "auth_token" && event.newValue === null) void endSsoSession();
+  };
+
   for (const type of ACTIVITY_EVENTS) window.addEventListener(type, onActivity, { passive: true });
+  window.addEventListener("storage", onStorage);
   const timer = window.setInterval(evaluate, TICK_MS);
   evaluate();
 
   return () => {
     for (const type of ACTIVITY_EVENTS) window.removeEventListener(type, onActivity);
+    window.removeEventListener("storage", onStorage);
     window.clearInterval(timer);
   };
 }

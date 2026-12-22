@@ -11,6 +11,7 @@ export default defineConfig({
     env: { JWT_SECRET: "isolated-safety-tests-not-a-real-secret" },
   },
   resolve: {
-    alias: { "@shared": path.resolve(__dirname, "../shared") },
+    // "@" apunta al cliente (como en vite.config.ts) para probar su lógica pura sin navegador.
+    alias: { "@shared": path.resolve(__dirname, "../shared"), "@": path.resolve(__dirname, "../client/src") },
   },
 });

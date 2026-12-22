@@ -127,6 +127,31 @@ test.describe("SSO: sesión por inactividad y regreso al Dashboard", () => {
     expect(await page.evaluate(() => localStorage.getItem("sso_last_activity"))).toBeNull();
   });
 
+  test("sin uso durante más de 1 h regresa al Dashboard aunque la configuración del servidor no responda", async ({ page }) => {
+    await page.clock.install();
+    await enterBySso(page);
+    // La URL del Dashboard se guardó al entrar: el regreso no depende de la red ni cae al inicio de sesión de EduPay.
+    await page.route("**/api/auth/sso/config", (route) => route.abort());
+    await page.clock.fastForward(61 * 60 * 1000);
+    await page.waitForURL(DASHBOARD_URL, { timeout: 20_000 });
+    expect(await storedToken(page)).toBeNull();
+  });
+
+  test("si otra pestaña cierra la sesión, esta también regresa al Dashboard (no al inicio de sesión de EduPay)", async ({ page, context }) => {
+    await enterBySso(page);
+    const other = await context.newPage();
+    await stubDashboard(other);
+    await other.goto("/portal-3clics");
+    await expect(other).toHaveURL(/portal-3clics/);
+    await expect.poll(() => other.evaluate(() => localStorage.getItem("sso_dashboard_url"))).not.toBeNull();
+
+    // Una pestaña cierra la sesión (lo mismo que hace el vigilante al detectar 1 h sin uso).
+    await page.evaluate(() => localStorage.removeItem("auth_token"));
+    await other.waitForURL(DASHBOARD_URL, { timeout: 20_000 });
+    expect(other.url()).not.toMatch(/\/login|\/$/);
+    await other.close();
+  });
+
   test("un token de SSO vencido regresa al Dashboard al abrir EduPay", async ({ page }) => {
     await stubDashboard(page);
     const expired = jwt.sign(

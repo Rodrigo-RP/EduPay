@@ -17,7 +17,6 @@ import { levelFromNivelEscolar } from "@shared/academic-levels";
 import { DUE_DATE_MONTHS, validateConceptFields } from "../lib/config-input";
 import { chargePeriodKey, isPeriodDuplicate, studentsWithPeriodCharge } from "../lib/charge-period";
 import { wsManager } from "../websocket-manager";
-import { seedAdmissionsData } from "../seed-admissions-data";
 import * as XLSX from "xlsx";
 import { z } from "zod/v4";
 import bcrypt from "bcrypt";
@@ -375,7 +374,7 @@ export async function registerGuardianRoutes(
         for (const requested of [...requestedCharges].sort((a, b) => a.id - b.id)) {
           const locked = await client.query(
             `SELECT id, monto_base_centavos, beca_aplicada, recargo_aplicado_centavos, estado
-               FROM charges
+              FROM charges
               WHERE id = $1 AND tenant_id = $2
               FOR UPDATE`,
             [requested.id, tenantId],
@@ -389,7 +388,7 @@ export async function registerGuardianRoutes(
           }
           const applied = await client.query(
             `SELECT COALESCE(SUM(amount_centavos), 0)::bigint AS ya_pagado
-               FROM payment_applications
+              FROM payment_applications
               WHERE charge_id = $1`,
             [requested.id],
           );
@@ -405,7 +404,7 @@ export async function registerGuardianRoutes(
 
         const pending = await client.query(
           `SELECT charge_id
-             FROM payments
+            FROM payments
             WHERE charge_id = ANY($1::int[]) AND estado = 'pendiente'
             FOR UPDATE`,
           [persistedAmounts.map((entry) => entry.chargeId)],
@@ -417,9 +416,9 @@ export async function registerGuardianRoutes(
         for (const entry of persistedAmounts) {
           await client.query(
             `INSERT INTO payments
-               (tenant_id, charge_id, guardian_id, metodo, referencia_pasarela,
+              (tenant_id, charge_id, guardian_id, metodo, referencia_pasarela,
                 monto_centavos, fecha_pago, estado)
-             VALUES ($1, $2, $3, 'spei', $4, $5, ${SCHOOL_TODAY_SQL}, 'pendiente')`,
+            VALUES ($1, $2, $3, 'spei', $4, $5, ${SCHOOL_TODAY_SQL}, 'pendiente')`,
             [tenantId, entry.chargeId, guardianId, paymentIntent.id, entry.amount],
           );
         }
@@ -612,16 +611,6 @@ export async function registerGuardianRoutes(
       });
     } catch (error: any) {
       res.status(500).json({ message: "No se pudo confirmar el registro del pago. No repitas el cobro; consulta su estado más tarde." });
-    }
-  });
-
-  // ADMISSIONS DATA SEEDING - ENDPOINT ESPECÍFICO
-  app.post("/api/seed-admissions-data", authenticateToken, async (req, res) => {
-    try {
-      await seedAdmissionsData();
-      res.json({ message: "Datos de admisiones generados exitosamente" });
-    } catch (error: any) {
-      res.status(500).json({ error: "Error generando datos de admisiones", details: "Ver logs del servidor" });
     }
   });
 

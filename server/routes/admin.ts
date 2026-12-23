@@ -18,7 +18,6 @@ import { csvToObjects } from "../lib/csv-parse";
 import { StudentIdentityIndex, describeDuplicate } from "../lib/import-dedup";
 import { OPEN_BALANCES_SQL, OVERDUE_SQL, portfolioTotalsSql } from "../lib/portfolio";
 import { splitStudentName } from "../lib/student-name";
-import { seedAdmissionsData } from "../seed-admissions-data";
 import * as XLSX from "xlsx";
 import { z } from "zod/v4";
 import { integerWithExistingLimits } from "../../shared/zod-compat";

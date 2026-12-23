@@ -194,13 +194,14 @@ beforeAll(async () => {
   ): Promise<number> => {
     const r = await pool.query(
       `INSERT INTO guardians
-         (nombres, apellido_paterno, nombre_completo,
+         (tenant_id, nombres, apellido_paterno, nombre_completo,
           correo_institucional_familiar, email, tipo_guardian)
-       VALUES ($1,$2,$3,$4,$4,'tutor') RETURNING id`,
+       VALUES ($5,$1,$2,$3,$4,$4,'tutor') RETURNING id`,
       [
         nombres, apellido,
         `${nombres} ${apellido}`,
         `${TS}.${apellido.toLowerCase().slice(0, 4)}@est.test`,
+        tenantId,
       ],
     );
     return (r.rows[0] as any).id as number;

@@ -885,6 +885,8 @@ export function registerConciliacionRoutes(app: Express): void {
       const campusId = user?.campus_id;
       const tenantId = user?.tenant_id ?? null;
       const userId   = user?.id        ?? null;
+      // tenant_id es obligatorio en bank_transactions: una sesión sin escuela no registra movimientos.
+      if (!tenantId) return res.status(403).json({ message: "Se requiere una escuela (tenant) en la sesión" });
       // F2-01: el resto de los campos se validan igual que el monto (antes: fecha futura, tipo libre, descripción
       // vacía y CLABE sin formato se aceptaban, y un byte nulo o un texto largo daban 500).
       const montoCentavos = pesosToCentavos(req.body?.monto);
@@ -1315,6 +1317,8 @@ export function registerConciliacionRoutes(app: Express): void {
       if (!hasPermissionForUser(user, MODULES.PAYMENTS, ACTIONS.PROCESS)) {
         return res.status(403).json({ message: "Sin permisos para importar transacciones bancarias" });
       }
+      // tenant_id es obligatorio en bank_transactions: una sesión sin escuela no registra movimientos.
+      if (!tenantId) return res.status(403).json({ message: "Se requiere una escuela (tenant) en la sesión" });
 
       const { transacciones } = req.body;
       if (!Array.isArray(transacciones) || transacciones.length === 0) {
@@ -1462,6 +1466,8 @@ export function registerConciliacionRoutes(app: Express): void {
         if (!hasPermissionForUser(user, MODULES.PAYMENTS, ACTIONS.PROCESS)) {
           return res.status(403).json({ message: "Sin permisos para importar transacciones bancarias" });
         }
+        // tenant_id es obligatorio en bank_transactions: una sesión sin escuela no registra movimientos.
+        if (!tenantId) return res.status(403).json({ message: "Se requiere una escuela (tenant) en la sesión" });
 
         if (!req.file) {
           return res.status(400).json({ message: "Se requiere un archivo bancario (campo: pdf)" });

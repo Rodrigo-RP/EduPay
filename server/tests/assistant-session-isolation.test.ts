@@ -49,10 +49,9 @@ beforeAll(async () => {
       )).rows[0].id);
     }
   }
-  // Legado sin tenant explícito: el campus padre acredita la pertenencia,
-  // mientras que el registro con tenant distinto del cuarto grupo se excluye.
-  await pool.query("UPDATE students SET tenant_id=NULL WHERE id=$1", [students[0]]);
-  await pool.query("UPDATE charges SET tenant_id=NULL WHERE id=$1", [charges[0]]);
+  // Desde la migración 0015 tenant_id es NOT NULL: ya no existe el legado sin
+  // escuela. Lo que se sigue verificando es que el registro del cuarto grupo
+  // (campus del primer grupo pero tenant distinto) se excluye.
   // Sin secreto de acceso: este usuario sólo autentica peticiones con JWT de prueba.
   userId = (await pool.query(
     `INSERT INTO users (tenant_id,campus_id,name,email,password_hash,role,is_active)

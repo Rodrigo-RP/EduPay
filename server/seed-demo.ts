@@ -523,6 +523,7 @@ export async function seedDemoData() {
       }).returning();
 
       const [student] = await db.insert(students).values({
+        tenant_id: tenant.id,
         campus_id: f.campus.id,
         id_referencia: `MAT-${String(i + 1).padStart(4, "0")}`,
         nombres: f.estudiante.nombres,
@@ -683,6 +684,7 @@ export async function seedDemoData() {
     // en families existe solo como ancla requerida por family_credits y fuentes
     // SPEI; no sustituye esa relación para las pantallas de alumnos/tutores.
     const [hermano] = await db.insert(students).values({
+      tenant_id: tenant.id,
       campus_id: familiaPrincipal.campusId,
       id_referencia: "MAT-0001-H",
       nombres: "Emilia Guadalupe",

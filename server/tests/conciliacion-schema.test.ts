@@ -44,10 +44,10 @@ beforeAll(async () => {
   // Transacción bancaria temporal para CS-05 / CS-06
   const txRow = await pool.query(
     `INSERT INTO bank_transactions
-       (campus_id, fecha, descripcion, monto_centavos, tipo, estado_conciliacion)
-     VALUES ($1, ${SCHOOL_TODAY_SQL}, 'TX test confianza_pct', 100000, 'credito', 'pendiente')
+       (tenant_id, campus_id, fecha, descripcion, monto_centavos, tipo, estado_conciliacion)
+     VALUES ($2, $1, ${SCHOOL_TODAY_SQL}, 'TX test confianza_pct', 100000, 'credito', 'pendiente')
      RETURNING id`,
-    [campusId]
+    [campusId, tenantId]
   );
   bankTxId = txRow.rows[0].id;
 });

@@ -152,16 +152,16 @@ beforeAll(async () => {
   );
   const studentConnectedId: number = stB[0].id;
 
-  // Guardians (la tabla NO tiene campus_id/tenant_id — esos van en el JWT)
+  // Guardians (tenant_id es NOT NULL desde la migración 0015; el campus va en el JWT)
   const { rows: gA } = await pool.query(
-    `INSERT INTO guardians (nombre_completo, email) VALUES ($1, $2) RETURNING id`,
-    [`Guardian NoConn ${ts}`, `gnc${ts}@gst.test`]
+    `INSERT INTO guardians (tenant_id, nombre_completo, email) VALUES ($3, $1, $2) RETURNING id`,
+    [`Guardian NoConn ${ts}`, `gnc${ts}@gst.test`, tenantId]
   );
   guardianNoConnectId = gA[0].id;
 
   const { rows: gB } = await pool.query(
-    `INSERT INTO guardians (nombre_completo, email) VALUES ($1, $2) RETURNING id`,
-    [`Guardian Conn ${ts}`, `gc${ts}@gst.test`]
+    `INSERT INTO guardians (tenant_id, nombre_completo, email) VALUES ($3, $1, $2) RETURNING id`,
+    [`Guardian Conn ${ts}`, `gc${ts}@gst.test`, tenantId]
   );
   guardianConnectedId = gB[0].id;
 

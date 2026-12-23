@@ -134,7 +134,7 @@ export const platform_profiles = pgTable("platform_profiles", {
 export const students = pgTable("students", {
   id: serial("id").primaryKey(),
   campus_id: integer("campus_id").references(() => campuses.id, { onDelete: "cascade" }),
-  tenant_id: integer("tenant_id").references(() => tenants.id),
+  tenant_id: integer("tenant_id").references(() => tenants.id).notNull(),
   
   // Campos institucionales importantes
   id_referencia: varchar("id_referencia", { length: 50 }), // ID de Reference/Matricula
@@ -232,7 +232,7 @@ export const guardians = pgTable("guardians", {
 
   // Multi-tenancy: campus_id derivado del primer alumno vinculado
   campus_id: integer("campus_id").references(() => campuses.id),
-  tenant_id: integer("tenant_id").references(() => tenants.id),
+  tenant_id: integer("tenant_id").references(() => tenants.id).notNull(),
 
   // foto_url: columna real en DB (nullable, sin default). Documentada aquí para
   // alinear Drizzle con information_schema; no existe en el insertGuardianSchema.
@@ -410,7 +410,7 @@ export const scholarship_benefits = pgTable("scholarship_benefits", {
 
 export const scholarships = pgTable("scholarships", {
   id: serial("id").primaryKey(),
-  tenant_id: integer("tenant_id").references(() => tenants.id),
+  tenant_id: integer("tenant_id").references(() => tenants.id).notNull(),
   student_id: integer("student_id").references(() => students.id, { onDelete: "cascade" }),
   scholarship_type_id: integer("scholarship_type_id").references(() => scholarship_types.id),
   // Columnas reales verificadas directamente en la DB (2026-08-10).
@@ -430,7 +430,7 @@ export const scholarships = pgTable("scholarships", {
 // CHARGES
 export const charges = pgTable("charges", {
   id: serial("id").primaryKey(),
-  tenant_id: integer("tenant_id").references(() => tenants.id),
+  tenant_id: integer("tenant_id").references(() => tenants.id).notNull(),
   student_id: integer("student_id").references(() => students.id, { onDelete: "cascade" }),
   concept_id: integer("concept_id").references(() => concepts.id),
   ciclo_escolar: varchar("ciclo_escolar", { length: 50 }),
@@ -464,7 +464,7 @@ export const charges = pgTable("charges", {
 // PAYMENTS
 export const payments = pgTable("payments", {
   id: serial("id").primaryKey(),
-  tenant_id: integer("tenant_id").references(() => tenants.id),
+  tenant_id: integer("tenant_id").references(() => tenants.id).notNull(),
   charge_id: integer("charge_id").references(() => charges.id, { onDelete: "cascade" }),
   guardian_id: integer("guardian_id").references(() => guardians.id),
   metodo: varchar("metodo", { length: 50 }).notNull(), // 'tarjeta', 'spei', 'paypal', 'efectivo', 'oxxo'
@@ -1482,7 +1482,7 @@ export type InsertPaymentEvent = typeof payment_events.$inferInsert;
 export const bank_transactions = pgTable("bank_transactions", {
   id: serial("id").primaryKey(),
   campus_id: integer("campus_id").references(() => campuses.id),
-  tenant_id: integer("tenant_id").references(() => tenants.id),
+  tenant_id: integer("tenant_id").references(() => tenants.id).notNull(),
   fecha: date("fecha").notNull(),
   descripcion: text("descripcion"),
   monto_centavos: bigint("monto_centavos", { mode: "number" }).notNull(),

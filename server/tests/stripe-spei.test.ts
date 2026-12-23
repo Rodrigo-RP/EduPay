@@ -89,9 +89,9 @@ beforeAll(async () => {
     [campusId, tenantId, CONNECT_ACCOUNT],
   );
   const { rows: guardians } = await pool.query(
-    `INSERT INTO guardians (nombre_completo, email)
-     VALUES ($1, $2) RETURNING id`,
-    [`Tutor SPEI ${suffix}`, `tutor-spei-${suffix}@test.invalid`],
+    `INSERT INTO guardians (tenant_id, nombre_completo, email)
+     VALUES ($3, $1, $2) RETURNING id`,
+    [`Tutor SPEI ${suffix}`, `tutor-spei-${suffix}@test.invalid`, tenantId],
   );
   guardianId = guardians[0].id;
   const { rows: students } = await pool.query(

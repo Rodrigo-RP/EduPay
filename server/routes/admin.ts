@@ -139,19 +139,19 @@ export function registerAdminRoutes(app: Express): void {
       const guardianId = req.guardian?.id;
       const tenantId = req.guardian?.tenant_id;
 
+      // Todo token de tutor emitido por EduPay trae tenant_id; sin él no se devuelve nada (antes se mostraba sin filtrar).
       // Verificar que el guardián pertenece al tenant del JWT antes de devolver datos
-      if (tenantId) {
-        const owned = await storage.getGuardianScoped(guardianId, tenantId);
-        if (!owned) return res.status(403).json({ message: "Acceso denegado" });
-      }
-      
+      if (!tenantId) return res.status(403).json({ message: "Acceso denegado" });
+      const owned = await storage.getGuardianScoped(guardianId, tenantId);
+      if (!owned) return res.status(403).json({ message: "Acceso denegado" });
+
       const students = await storage.getStudentsByGuardian(guardianId);
-      // Filtrar alumnos, cargos y pagos por tenant del JWT
-      const tenantStudents = tenantId ? students.filter((s: any) => !s.tenant_id || s.tenant_id === tenantId) : students;
+      // Alumnos, cargos y pagos deben pertenecer exactamente a la escuela del JWT: una fila sin escuela (tenant nulo) no se muestra.
+      const tenantStudents = students.filter((s: any) => s.tenant_id === tenantId);
       const pendingCharges = (await storage.getPendingChargesByGuardian(guardianId))
-        .filter((c: any) => !tenantId || !c.tenant_id || c.tenant_id === tenantId);
+        .filter((c: any) => c.tenant_id === tenantId);
       const paymentHistory = (await storage.getPaymentsByGuardian(guardianId))
-        .filter((p: any) => !tenantId || !p.tenant_id || p.tenant_id === tenantId);
+        .filter((p: any) => p.tenant_id === tenantId);
       const paymentMethods = await storage.getPaymentMethodsByGuardian(guardianId);
 
       // Calculate total pending balance

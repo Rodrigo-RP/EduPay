@@ -427,6 +427,7 @@ export class DatabaseStorage implements IStorage {
     return await db
       .select({
         id: students.id,
+        tenant_id: students.tenant_id,
         campus_id: students.campus_id,
         curp: students.curp,
         nombre_completo: students.nombre_completo,

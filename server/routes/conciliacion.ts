@@ -110,9 +110,9 @@ async function _cargarContextoScoring(tenantId: number, campusId: number): Promi
               WHERE fs.student_id = c.student_id LIMIT 1) AS family_id
       FROM charges c
       JOIN students s ON s.id = c.student_id
-      WHERE s.campus_id = $1 AND c.estado = 'pendiente'
+      WHERE s.campus_id = $1 AND c.tenant_id = $2 AND c.estado = 'pendiente'
       ORDER BY c.fecha_vencimiento ASC, c.id ASC
-    `, [campusId]),
+    `, [campusId, tenantId]),
     pool.query(`
       SELECT family_id, clabe, confirmaciones
       FROM family_payment_sources WHERE tenant_id = $1
@@ -293,13 +293,14 @@ export async function applyReconciliation(params: {
   try {
     await client.query('BEGIN');
 
-    // Bloquear la bank_transaction
+    // Bloquear la bank_transaction. Debe ser de la misma escuela: un movimiento sin escuela (tenant_id nulo, la columna
+    // lo admite) o de otra escuela no se concilia con cargos de esta.
     const txLock = await client.query(
       `SELECT id FROM bank_transactions
-       WHERE id = $1 AND estado_conciliacion = 'pendiente'
+       WHERE id = $1 AND tenant_id = $2 AND estado_conciliacion = 'pendiente'
          AND tipo = 'credito' AND monto_centavos > 0
        FOR UPDATE SKIP LOCKED`,
-      [params.txId]
+      [params.txId, params.tenantId]
     );
     if (!txLock.rows.length) { await client.query('ROLLBACK'); return null; }
 
@@ -307,8 +308,8 @@ export async function applyReconciliation(params: {
     const sortedIds = [...params.chargeIds].sort((a, b) => a - b);
     for (const chargeId of sortedIds) {
       const lock = await client.query(
-        `SELECT id FROM charges WHERE id = $1 AND estado = 'pendiente' FOR UPDATE SKIP LOCKED`,
-        [chargeId]
+        `SELECT id FROM charges WHERE id = $1 AND tenant_id = $2 AND estado = 'pendiente' FOR UPDATE SKIP LOCKED`,
+        [chargeId, params.tenantId]
       );
       if (!lock.rows.length) { await client.query('ROLLBACK'); return null; }
     }
@@ -318,8 +319,8 @@ export async function applyReconciliation(params: {
     for (const chargeId of params.chargeIds) {
       const mnRow = await client.query(
         `SELECT ROUND(monto_base_centavos*(1-COALESCE(beca_aplicada,0)::numeric/100))
-                + COALESCE(recargo_aplicado_centavos,0) AS mn FROM charges WHERE id=$1`,
-        [chargeId]
+                + COALESCE(recargo_aplicado_centavos,0) AS mn FROM charges WHERE id=$1 AND tenant_id=$2`,
+        [chargeId, params.tenantId]
       );
       const montoNeto = Number(mnRow.rows[0]?.mn ?? 0);
       const pid = await insertarPagoYCerrarCargo(client, {
@@ -342,8 +343,8 @@ export async function applyReconciliation(params: {
        SET estado_conciliacion='conciliado', charge_id=$1, payment_id=$2,
            confianza_pct=$3, nota_conciliacion=COALESCE($4, nota_conciliacion),
            conciliado_at = NOW()
-       WHERE id=$5 AND estado_conciliacion='pendiente'`,
-      [params.chargeIds[0], firstPaymentId, params.score, notaHermanos, params.txId]
+       WHERE id=$5 AND tenant_id=$6 AND estado_conciliacion='pendiente'`,
+      [params.chargeIds[0], firstPaymentId, params.score, notaHermanos, params.txId, params.tenantId]
     );
     if ((upd as any).rowCount !== 1) { await client.query('ROLLBACK'); return null; }
 
@@ -972,10 +973,10 @@ export function registerConciliacionRoutes(app: Express): void {
       const txRows = await pool.query(`
         SELECT id, monto_centavos, referencia, clabe_ordenante, nombre_ordenante
         FROM bank_transactions
-        WHERE campus_id = $1 AND estado_conciliacion = 'pendiente'
+        WHERE campus_id = $1 AND tenant_id = $2 AND estado_conciliacion = 'pendiente'
           AND tipo = 'credito' AND monto_centavos > 0
         ORDER BY fecha ASC, id ASC
-      `, [campusId]);
+      `, [campusId, tenantId]);
 
       const { charges, fpsByClabe, tutoresByFamilyId } =
         await _cargarContextoScoring(tenantId, campusId);
@@ -1632,10 +1633,10 @@ export function registerConciliacionRoutes(app: Express): void {
       const txRows = await pool.query(`
         SELECT id, monto_centavos, referencia, clabe_ordenante, nombre_ordenante
         FROM bank_transactions
-        WHERE campus_id = $1 AND estado_conciliacion = 'pendiente'
+        WHERE campus_id = $1 AND tenant_id = $2 AND estado_conciliacion = 'pendiente'
           AND tipo = 'credito' AND monto_centavos > 0
         ORDER BY fecha ASC, id ASC
-      `, [campusId]);
+      `, [campusId, tenantId]);
 
       const { charges, fpsByClabe, tutoresByFamilyId } =
         await _cargarContextoScoring(tenantId, campusId);

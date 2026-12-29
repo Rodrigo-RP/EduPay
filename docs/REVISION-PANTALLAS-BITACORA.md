@@ -1,0 +1,196 @@
+# Bitácora de la revisión de pantallas
+
+**Consúltalo como contexto:** este archivo es el punto de partida para retomar la revisión. Resume el estado, lista cada hallazgo con un identificador y apunta a la evidencia. El detalle largo vive en `docs/INVENTARIO-VISTAS.md`.
+**Última actualización:** 28-dic-2026. **Rama:** `puente-firebase`.
+**No contiene datos reales:** sin nombres, CURP, teléfonos, correos ni cifras exactas de la escuela. Las capturas de la usuaria traen datos reales y no se suben al repositorio.
+
+## 1. Documentos que forman el contexto
+
+| Archivo | Para qué |
+|---|---|
+| `docs/REVISION-PANTALLAS-BITACORA.md` | Este archivo: estado y hallazgos con id |
+| `docs/INVENTARIO-VISTAS.md` | Qué hace cada vista, funciones repetidas (D-01 a D-31), cifras que no coinciden, sección 10 con el cotejo de capturas |
+| `docs/PLAN-UNIFICACION-PANTALLAS.md` | Cómo se unen las 39 vistas en 10 pantallas, etapas 0 a 4 |
+| `docs/PREGUNTAS-PARA-EL-CLIENTE.md` | Preguntas abiertas (P-xx), asuntos internos (I-xx) y respondidas (D-x) |
+| `docs/DECISIONES-CIFRAS-FINANCIERAS.md` | Definiciones de cobrado, cartera, tasa de cobro y morosidad (7-dic-2026) |
+
+## 2. Reglas de trabajo vigentes
+
+- **El portal de padres no se modifica** hasta que Karla revise cada función (`portal-padres-3clics`, `guardian-login`, `magic-link-redirect`, `/api/guardian/*`, sesión del tutor).
+- Karla hace los commits y los push; aquí solo se entregan los comandos `git add` y el mensaje.
+- Nada se ejecuta contra producción; solo bases desechables marcadas `edupay:test`.
+- Ninguna cifra ni regla de negocio se cambia sin respuesta del cliente (ver preguntas abiertas).
+- Las capturas son de la sesión `administrador_general` de Karla. El ruteo propio del superadmin sigue sin cotejarse.
+- Se retira código muerto solo con confirmación de Karla.
+
+## 3. Avance por pantalla del menú
+
+Estado: **cotejada** (captura contrastada con el código), **pendiente** (sin captura todavía).
+
+| Menú | Estado | Destino en el plan | Hallazgos |
+|---|---|---|---|
+| Dashboard | cotejada | Inicio | DASH-01 a DASH-07 |
+| Estudiantes | cotejada | Personas | EST-01 a EST-06 |
+| Familias | cotejada | Personas | FAM-01 a FAM-07 |
+| Cargos (lista, Generar, Extraordinarios, Recargos y mora, diálogos) | cotejada | Cobranza | CAR-01 a CAR-11 |
+| Pagos (lista y Conciliación) | cotejada | Caja y banco (pestaña) | PAG-01 a PAG-09 |
+| Cuentas por Cobrar (lista, seguimiento, reportes y diálogos) | cotejada | Cobranza | CXC-01 a CXC-15 |
+| Caja y Conciliación | pendiente | Caja y banco | |
+| Excepciones bancarias | pendiente | Caja y banco | |
+| Reportes Financieros | pendiente | Reportes | |
+| Catálogo Productos | pendiente | Catálogo y precios | |
+| Asignación de Precios | pendiente | Catálogo y precios | |
+| Becas y Descuentos | pendiente | Catálogo y precios | |
+| Fiscal y Contable | pendiente | Fiscal | |
+| Centro de Comandos | pendiente | Inicio (bloque del contador) | |
+| Riesgo | pendiente | Reportes | |
+| Planes de Pago | pendiente | Cobranza (pestaña) | |
+| Calendario Fiscal | pendiente | Fiscal (pestaña) | |
+| Reporte Consejo | pendiente | Reportes | |
+| Antigüedad de Saldos | pendiente | Reportes | |
+| Gestión de Usuarios | pendiente | Personas (pestaña Personal) | |
+| Importación de Datos | pendiente | Configuración | |
+| Notificaciones | pendiente | Oculta | |
+| Reportes | pendiente | Se retira | |
+| Configuración | pendiente | Configuración | |
+| Configuración de Pagos | pendiente | Configuración y Catálogo | |
+| Aprobaciones | pendiente | Sistema | |
+| Historial | pendiente | Sistema | |
+| Capacitación (botón) | cotejada (menú) | Sin cambio | |
+
+## 4. Registro de hallazgos
+
+Tipo: **D** dinero o cifra, **E** engaña al usuario, **R** función repetida, **M** maqueta o código muerto, **S** seguridad o riesgo, **V** presentación. Destino: etapa del plan (E1 a E4), pregunta (P-xx) o asunto interno (I-xx). Todos están **abiertos**: ninguno se ha corregido.
+
+### Generales y encabezado
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| GEN-01 | La sesión de las capturas es `administrador_general`; el ruteo del superadmin no se ha cotejado | — | `App.tsx:92-143` | Pendiente de captura |
+| ENC-01 | Filtros Ciclo, Nivel y Período del encabezado casi nunca tienen efecto; solo se ocultan en Estudiantes y Familias (D-26) | E | `header.tsx:24` | E2 |
+
+### Dashboard
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| DASH-01 | El desglose por nivel cuenta solo alumnos con cargos del ciclo; el total cuenta todos los activos | D | `admin.ts:339-356` | E2, cifras |
+| DASH-02 | "Al corriente" incluye alumnos sin ningún cargo emitido | D | `admin.ts:367` | E2, cifras |
+| DASH-03 | "Riesgo alto" en cero con cartera vencida: dos criterios en la misma pantalla (D-14) | D | `admin.ts:322-328` | P-08 |
+| DASH-04 | Importes del ciclo muy bajos | D | — | I-01 |
+| DASH-05 | Textos: "Pulso De Diciembre De 2026" por `capitalize`, nivel en minúsculas, rol crudo en el pie del menú, botón Dashboard que repite el menú | V | `admin-dashboard.tsx:233,328` | E2 |
+| DASH-06 | "Sistema activo" fijo (también en Familias y Pagos) | E | `admin-dashboard.tsx:237`, `familias.tsx:875`, `pagos.tsx:558` | E2 |
+| DASH-07 | Bandeja de excepciones copiada en el tablero (D-09) | R | `admin-dashboard.tsx` | E2 |
+
+### Estudiantes
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| EST-01 | El filtro "Ciclo escolar" no filtra; la tabla no tiene ciclo | E | `estudiantes.tsx:931` | E2, P-14 |
+| EST-02 | "CURP: null" impreso como texto | E | `estudiantes.tsx:1557` | E2 |
+| EST-03 | "Saldo pendiente $0" y "Responsable" vacíos en todas las filas | E/D | `students` no tiene esas columnas | P-14 |
+| EST-04 | Resumen con bloques sin datos (sexo, nacionalidad, idioma natal) | M | `estudiantes.tsx` | P-14 |
+| EST-05 | Abre sin lista; "Todos" incluye bajas | V | `estudiantes.tsx` | E2 |
+| EST-06 | Cuatro botones de exportación, dos pares iguales (D-16) | R | `estudiantes.tsx` | E3 |
+
+### Familias
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| FAM-01 | "Vincular estudiantes" simulado con alumnos del seed de demostración | E/M | `familias.tsx` | E2, P-15 |
+| FAM-02 | Datos fiscales y de ocupación visibles pero sin formulario que los capture | E | `family-editor.tsx:8-9` | P-16 |
+| FAM-03 | El alta de familia pide IDs de alumno a mano (D-30) | R | `family-editor.tsx:91` | E3, P-15 |
+| FAM-04 | Etiqueta fija "Padre:" | E | `familias.tsx:1379` | E2 |
+| FAM-05 | "A tu favor" en una pantalla del personal | E | `familias.tsx:1443` | E2 |
+| FAM-06 | Estado civil y similares sin datos | M | `familias.tsx` | P-14 |
+| FAM-07 | Unas 1,050 líneas muertas (pestaña individual y rama de edición) | M | `familias.tsx` | E2 |
+
+### Cargos
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| CAR-01 | Cuatro caminos de emisión (colegiaturas del mes, catálogo, por concepto y el diálogo); corrige D-01 | R | `cargos-paneles.tsx`, `cargos.tsx` | E3 |
+| CAR-02 | Cargo extraordinario duplicado: la pestaña tiene "Alumno puntual" y el diálogo no (D-02) | R | `cargos.tsx:514` | E3 |
+| CAR-03 | "Monto estimado" = alumnos activos por el monto del primer concepto con monto, no por nivel | D | `charges.ts:104-109` | E2 |
+| CAR-04 | `mxn()` no fuerza dos decimales ("$1,465.2 MXN") | V | `cargos-paneles.tsx:16` | E2 |
+| CAR-05 | Etiqueta "AUTOMÁTICA" según tenga ciclo escolar, no según cómo se creó | E | `cargos.tsx:269` | E2 |
+| CAR-06 | "Aplicar recargos por mora" actúa en masa sin vista previa ni confirmación y el aviso no dice cuántos | D/E | `cargos-paneles.tsx:176-199`, `charges.ts:371-394` | P-21 |
+| CAR-07 | Tres mecanismos de recargo visibles a la vez (D-24) | R | `cargos-paneles.tsx`, Configuración de Pagos | P-11 |
+| CAR-08 | "Alumnos morosos" y "Cargos vencidos" salen del mismo listado, filtrado solo por `campus_id` | D/S | `charges.ts` (morosos) | E2, I-04 |
+| CAR-09 | Importes idénticos y muy bajos; el concepto "Mensualidades" se cargó por otra vía | D | `charges.ts:104-109` | I-01 |
+| CAR-10 | Posible desbordamiento horizontal con botón "Exportar" cortado | V | Captura | E2 [NO VERIFICADO] |
+| CAR-11 | La emisión mensual exige un concepto con "colegiatura" en el nombre; el concepto se llama "Mensualidades" | E | `charges.ts:132` | P-22 |
+
+### Pagos
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| PAG-01 | Los cuatro KPI son texto fijo ("$15,750", "+12.5% vs ayer", "94.2%", "Excelente") | M/E | `pagos.tsx:573-604` | E2 |
+| PAG-02 | Pestaña Conciliación con 15, 3 y 1 fijos | M | `pagos.tsx:833-842` | E2 |
+| PAG-03 | Las dos gráficas de pastel son datos fijos (`paymentMethodData`, `paymentStatusData`): dicen "20 total" aunque la lista muestra un solo pago | M | `pagos.tsx:82-94` | E2 |
+| PAG-04 | Filtros incoherentes: el de método ofrece PayPal y OXXO Pay y no "Transferencia", que sí aparece en la gráfica; la gráfica usa Completado y Procesando y el filtro de estado usa exitoso, pendiente y fallido | E | `pagos.tsx:680-703` | E2 |
+| PAG-05 | El recibo (ver y descargar) pone "03 - Transferencia" a todo lo que no sea tarjeta, incluido efectivo; además RFC y folio inventados (D-11) | D/E | `pagos.tsx:436` | E2 |
+| PAG-06 | Monto con `toLocaleString()` sin dos decimales | V | `pagos.tsx:789` | E2 |
+| PAG-07 | Todos los pagos llevan `origen: 'Portal Padres'` fijo | E | `pagos.tsx:114` | E2 [NO VERIFICADO dónde se muestra] |
+| PAG-08 | El filtro de "solo inscripciones" para admisiones y asistente es solo de cliente; `/api/payments` entrega todos | S | `pagos.tsx:77-79` | I-04 |
+| PAG-09 | Lo real de la pantalla: la lista de pagos, el detalle y los enlaces a Caja | — | `pagos.tsx` | Se conserva |
+
+### Cuentas por Cobrar
+Prioridad alta: CXC-02 y CXC-09 (datos inventados que se pueden entregar como reales, y una promesa que puede quedar en la cuenta equivocada).
+
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| CXC-01 | Pestaña Reportes: seis reportes fijos con tamaño y fecha de enero de 2025 | M | `cuentas-por-cobrar.tsx:175-218` | E2 (los reportes viven en Reportes) |
+| CXC-02 | "Descargar" y vista previa generan archivos con nombres, montos y tasas ficticios (`datosEjemplo`); el "PDF" es un HTML con ventana de impresión | D/E | `:320-380, 626-678` | E2, P-17 |
+| CXC-03 | "Generar Reporte TXT / Excel / PDF" solo muestran avisos de éxito; no descargan nada | E | `:305-317` | E2 |
+| CXC-04 | "Reporte de Gestión" solo avisa y cierra; el diálogo promete un PDF | E | `:597-603, 1579` | E2 |
+| CXC-05 | El diálogo de recordatorios dice que se enviarán automáticamente; el servidor solo guarda una actividad "programado" y no envía | E | `:1399`, `receivables.ts:242-275` | P-09 |
+| CXC-06 | El selector "Cuenta" del diálogo de recordatorios no controla a quién se registra (usa `seguimientoData`; el envío usa `cobranzaSeleccionada` o todas) | E | `:1355-1358, 474-477` | E2 |
+| CXC-07 | Sin selección el cliente manda todas las cuentas con saldo y el servidor rechaza con 400 (tope de 100) | E | `:474-477`, `receivables.ts:251` | E2 |
+| CXC-08 | "Cancelar" no limpia la selección: queda "Cuentas seleccionadas: 1" con el selector vacío | E | `:1404-1406` | E2 |
+| CXC-09 | "Registrar Promesa" tiene dos selectores de cuenta; solo se guarda con el segundo ("Estudiante"), el primero está ligado a otro estado | E/D | `:1427-1453, 492-503` | E2 |
+| CXC-10 | "Se programará seguimiento automático" es falso: el servidor solo guarda la promesa | E | `:1487`, `receivables.ts:216-240` | P-23 |
+| CXC-11 | "Llamar" abre el formulario de programar seguimiento; "Enviar Email" abre el de recordatorios | E | `:1703-1715` | E2 |
+| CXC-12 | El botón "$" de seguimiento prioritario lleva a Pagos, que ya no cobra (D-10) | R | `:610-613` | E3 |
+| CXC-13 | Dos definiciones de moroso: MOROSO es más de 30 días y "Cuentas morosas" marca cero con cuentas a 28 días; Cargos cuenta como moroso todo lo vencido (D-14) | D | `storage.ts:589`, `cargos-paneles.tsx:193` | P-08 |
+| CXC-14 | "Iniciar Cobranza" compara contra "Vencido" y el estado llega como "VENCIDO": la lista del diálogo queda vacía (sin captura) | E | `:1299`, `storage.ts:592` | E2 |
+| CXC-15 | El filtro "Formato" de la lista no se usa en ninguna acción | M | `:75, 300, 862` | E2 |
+| CXC-16 | Los filtros "Fecha Inicio" y "Fecha Fin" se capturaban y no se aplicaban a la lista | E | `:141-169` | E2 |
+| CXC-17 | El HTML de los reportes interpolaba nombre de institución y logo sin escapar (riesgo de inyección al pasar a datos reales) | S | `:383-451` | E2 |
+| CXC-18 | El selector "Cuenta" del Reporte de Gestión estaba ligado a `escalacionData`, no al reporte | E | `:1517` | E2 |
+| CXC-19 | "Último Contacto" mostraba la fecha de cualquier actividad, incluidos recordatorios que nunca se enviaron | E | `:1107-1111` | E2 |
+| CXC-20 | "Iniciar Cobranza" prometía "envío de notificaciones, programación de llamadas"; el servidor solo guarda una actividad "cobranza/iniciado" | E | `:1325-1330`, `receivables.ts` | E2 |
+
+**Corregido el 29-dic-2026 en `cuentas-por-cobrar.tsx` (sin commit):** CXC-01 a CXC-12, CXC-14 a CXC-20.
+- Reportes: cuatro reportes con datos reales (antigüedad por rangos, cartera vencida, seguimiento de promesas, resumen ejecutivo), calculados en `shared/cobranza-reportes.ts`. Se retiraron "Eficiencia de Cobranza" y "Análisis de Morosidad" porque no se pueden calcular con estos datos (viven en Reportes financieros y Antigüedad).
+- Botones TXT, Excel (CSV) y PDF del encabezado: descargan la lista filtrada con saldo; PDF abre la vista de impresión. Reporte de Gestión: tres tipos reales, por cuenta o de todas.
+- Recordatorios: el selector ya controla la cuenta, sin selección no se registra nada, cancelar limpia la selección; el texto dice que queda programado y que todavía no sale ningún mensaje.
+- Promesa: un solo selector ("Estudiante"); texto veraz. "Llamar" y "Enviar Email" ahora dicen "Programar llamada" y "Registrar recordatorio". El botón "$" lleva a Caja y Conciliación. Iniciar Cobranza lista VENCIDO y MOROSO.
+- **Sigue abierto:** CXC-13 (dos definiciones de moroso, requiere decisión P-08) y el envío real de recordatorios (depende del módulo de correo: worker apagado a propósito, Resend sin confirmar en producción).
+
+## 5. Decisiones y reglas ya tomadas
+
+| Fecha | Decisión | Dónde |
+|---|---|---|
+| 7-dic-2026 | Cobrado, tasa de cobro, índice de morosidad y cartera con una sola definición | `docs/DECISIONES-CIFRAS-FINANCIERAS.md` |
+| 28-dic-2026 | Pagos pasa a pestaña de solo lectura de Caja | Preguntas D-1 |
+| 28-dic-2026 | Planes de Pago y Calendario Fiscal pasan a pestañas | Preguntas D-2 |
+| 28-dic-2026 | Notificaciones se oculta hasta que envíe | Preguntas D-3 |
+| 28-dic-2026 | El Centro de Comandos se absorbe en el tablero del contador | Preguntas D-4 |
+| 28-dic-2026 | Una sola importación con las 2 plantillas reales | Preguntas D-5 |
+| 28-dic-2026 | `demo-setup` y `demo-aprobaciones` se retiran de producción | Preguntas D-6 |
+| 28-dic-2026 | El portal de padres no se modifica | Preguntas D-7 |
+| 28-dic-2026 | Se retiraron 6 archivos sin uso (etapa 0) | `docs/PLAN-UNIFICACION-PANTALLAS.md` |
+
+## 6. Lo que sigue abierto
+
+- **De Karla:** responder P-01 a P-03 del facturado, autorizar el alcance de la etapa 1 del plan, mirar el monto de "Mensualidades" en Configuración de Pagos (I-01) y enviar las capturas restantes.
+- **Cifras:** el facturado (monto base contra neto, cancelados, vencimiento contra emisión) espera al cliente. No se toca código de cifras hasta entonces.
+- **Seguridad (I-04):** los hallazgos de la sección 7 del inventario siguen sin corregir. Los del portal de padres esperan la revisión de Karla.
+
+## 7. Registro de sesiones
+
+| Fecha | Qué se hizo |
+|---|---|
+| 23-dic-2026 | Inventario de las 40 vistas con seis lecturas en paralelo; 31 funciones repetidas |
+| 28-dic-2026 | Retiro de 6 archivos sin uso; 7 decisiones de producto; documentos de preguntas y plan; cotejo de Dashboard, Estudiantes, Familias, Cargos y Pagos |
+| 28-dic-2026 | Se encontró que las cifras ya estaban unificadas desde el 7-dic; se corrigió la sección 5 del inventario |
+| 29-dic-2026 | Cotejo de Cuentas por Cobrar (10 capturas): CXC-01 a CXC-15; hallazgos de prioridad alta en reportes con datos inventados y en promesas de pago |
+| 29-dic-2026 | Primera corrección de código: Cuentas por Cobrar (reportes reales, textos veraces, selectores, filtros). tsc y build correctos; prueba nueva de 10 casos pasa; e2e no corridos |
+
+## 8. Siguiente paso
+
+Cotejar Caja y Conciliación (siguiente en el menú) y agregar sus hallazgos con el prefijo `CAJ-`. Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.

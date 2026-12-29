@@ -1,4 +1,5 @@
 import { schoolDate, SCHOOL_TIME_ZONE } from "@shared/school-date";
+import { escapeHtml, logoSeguro } from "@shared/cobranza-reportes";
 // Módulo 4: Caja y conciliación - Pagos manual, control bancario, conciliación automática
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -66,6 +67,17 @@ type ResultadoImportacionArchivo = {
   mensaje?: string;
 };
 
+const mxn = (centavos: unknown) =>
+  `$${((Number(centavos) || 0) / 100).toLocaleString("es-MX", { minimumFractionDigits: 2 })}`;
+
+/** Resultado del arqueo: diferencia = efectivo contado - (efectivo registrado - devoluciones en efectivo). */
+function textoDiferencia(centavos: number) {
+  if (centavos === 0) return "Sin diferencia de efectivo.";
+  return centavos > 0
+    ? `Sobrante de efectivo: ${mxn(centavos)}.`
+    : `Faltante de efectivo: ${mxn(Math.abs(centavos))}.`;
+}
+
 export default function CajaConciliacion() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -83,6 +95,10 @@ export default function CajaConciliacion() {
     recibido_por: "",
     observaciones: ""
   });
+  // Formulario de cierre de caja y su confirmación: viven aquí por la misma razón que pagoForm.
+  const [efectivoCapturado, setEfectivoCapturado] = useState("");
+  const [observacionesCierre, setObservacionesCierre] = useState("");
+  const [confirmarCierreAbierto, setConfirmarCierreAbierto] = useState(false);
   const pagoKey = useRef<{ firma: string; llave: string } | null>(null);
   // Alumno y cargo tal como se veían al cobrar: si el cobro se confirmó pero la respuesta se perdió, la lista de
   // pendientes ya no los trae y el recibo del reintento saldría sin nombre ni concepto.
@@ -232,6 +248,7 @@ export default function CajaConciliacion() {
         minute: '2-digit'
       });
       
+      const logoRecibo = logoSeguro(logoUrl);
       const folioRecibo = `REC-${Date.now().toString().slice(-8)}`;
       const serie = "A";
       const numeroRecibo = `${serie}${folioRecibo}`;
@@ -422,8 +439,8 @@ export default function CajaConciliacion() {
       <div class="receipt-container">
           <div class="header">
               <div class="logo-container">
-                  ${logoUrl 
-                    ? `<img class="institution-logo" src="${logoUrl}" alt="Logo de la institución" />` 
+                  ${logoRecibo
+                    ? `<img class="institution-logo" src="${escapeHtml(logoRecibo)}" alt="Logo de la institución" />` 
                     : `<div class="logo-circle">
                           <div class="logo-text">ISP</div>
                           <div class="logo-subtext">EDUCACIÓN</div>
@@ -431,7 +448,7 @@ export default function CajaConciliacion() {
                   }
               </div>
               <h1>COMPROBANTE DE PAGO</h1>
-              <p>${institutionName || 'Institución no configurada'}</p>
+              <p>${escapeHtml(institutionName || 'Institución no configurada')}</p>
               <p>Generado después de confirmar el pago en Edupay</p>
           </div>
   
@@ -445,9 +462,9 @@ export default function CajaConciliacion() {
               </div>
               <div class="info-block">
                   <h3>INFORMACIÓN DEL ESTUDIANTE</h3>
-                  <p><strong>Nombre:</strong> ${pagoData.estudiante || 'No disponible'}</p>
-                  <p><strong>Grado:</strong> ${pagoData.grado || 'No disponible'}</p>
-                  <p><strong>Matrícula:</strong> ${pagoData.matricula || 'No disponible'}</p>
+                  <p><strong>Nombre:</strong> ${escapeHtml(pagoData.estudiante || 'No disponible')}</p>
+                  <p><strong>Grado:</strong> ${escapeHtml(pagoData.grado || 'No disponible')}</p>
+                  <p><strong>Matrícula:</strong> ${escapeHtml(pagoData.matricula || 'No disponible')}</p>
               </div>
           </div>
   
@@ -455,23 +472,23 @@ export default function CajaConciliacion() {
               <h3>DETALLES DEL PAGO</h3>
               <div class="detail-row">
                   <span class="detail-label">Concepto:</span>
-                  <span class="detail-value">${pagoData.concepto || 'No disponible'}</span>
+                  <span class="detail-value">${escapeHtml(pagoData.concepto || 'No disponible')}</span>
               </div>
               <div class="detail-row">
                   <span class="detail-label">Método de Pago:</span>
-                  <span class="detail-value">${pagoData.metodo || 'Efectivo'}</span>
+                  <span class="detail-value">${escapeHtml(pagoData.metodo || 'Efectivo')}</span>
               </div>
               <div class="detail-row">
                   <span class="detail-label">Forma de Pago:</span>
-                  <span class="detail-value">${pagoData.forma || 'Pago en una sola exhibición'}</span>
+                  <span class="detail-value">${escapeHtml(pagoData.forma || 'Pago en una sola exhibición')}</span>
               </div>
               <div class="detail-row">
                   <span class="detail-label">Recibido por:</span>
-                  <span class="detail-value">${pagoData.recibido_por}</span>
+                  <span class="detail-value">${escapeHtml(pagoData.recibido_por)}</span>
               </div>
               <div class="detail-row">
                   <span class="detail-label">Observaciones:</span>
-                  <span class="detail-value">${pagoData.observaciones || 'Ninguna'}</span>
+                  <span class="detail-value">${escapeHtml(pagoData.observaciones || 'Ninguna')}</span>
               </div>
           </div>
   
@@ -493,7 +510,7 @@ export default function CajaConciliacion() {
               </div>
               <div class="signature-block">
                   <div><strong>Autorizado por</strong></div>
-                  <div>${pagoData.recibido_por}</div>
+                  <div>${escapeHtml(pagoData.recibido_por)}</div>
               </div>
           </div>
   
@@ -1487,9 +1504,6 @@ export default function CajaConciliacion() {
   // Conciliación automática con bancos
   const ConciliacionAutomatica = () => {
     const fechaCierre = schoolDate();
-    const [efectivoCapturado, setEfectivoCapturado] = useState("");
-    const [observacionesCierre, setObservacionesCierre] = useState("");
-
     const { data: estadisticasConciliacion } = useQuery<any>({
       queryKey: ["/api/caja/estadisticas-conciliacion"],
     });
@@ -1527,13 +1541,17 @@ export default function CajaConciliacion() {
         return response.json();
       },
       onSuccess: (data: any) => {
+        setConfirmarCierreAbierto(false);
+        setEfectivoCapturado("");
+        setObservacionesCierre("");
         toast({
           title: "Caja cerrada",
-          description: `El corte del ${data.cierre.fecha} quedó registrado correctamente`,
+          description: `El corte del ${data.cierre.fecha} quedó registrado. ${textoDiferencia(Number(data.cierre.diferencia_efectivo_centavos) || 0)}`,
         });
         queryClient.invalidateQueries({ queryKey: [`/api/caja/cierre-dia?fecha=${fechaCierre}`] });
       },
       onError: (error: any) => {
+        setConfirmarCierreAbierto(false);
         const msg = error?.message ?? "";
         const body = msg.includes(": ") ? msg.slice(msg.indexOf(": ") + 2) : msg;
         toast({
@@ -1544,16 +1562,22 @@ export default function CajaConciliacion() {
       },
     });
 
+    // El corte no se puede deshacer: el botón solo abre la confirmación; el cierre se envía desde ahí.
     const registrarCierre = () => {
       const monto = Number(efectivoCapturado);
-      if (!Number.isFinite(monto) || monto < 0) {
+      if (efectivoCapturado.trim() === "" || !Number.isFinite(monto) || monto < 0) {
         toast({
           title: "Efectivo inválido",
-          description: "Captura un importe de efectivo igual o mayor a cero.",
+          description: "Captura el efectivo contado en caja (0 si no hay efectivo) como un importe igual o mayor a cero.",
           variant: "destructive",
         });
         return;
       }
+      setConfirmarCierreAbierto(true);
+    };
+
+    const confirmarCierre = () => {
+      const monto = Number(efectivoCapturado);
       cerrarCaja.mutate({
         fecha: fechaCierre,
         efectivo_capturado_centavos: Math.round(monto * 100),
@@ -1651,11 +1675,13 @@ export default function CajaConciliacion() {
         {cierreExistente ? (
           <div className="mb-4 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-900">
             <p className="font-medium">Caja cerrada para el {cierreExistente.fecha}</p>
-            <p>
-              Efectivo capturado: ${((Number(cierreExistente.efectivo_capturado_centavos) || 0) / 100).toLocaleString("es-MX", { minimumFractionDigits: 2 })}.
-              {" "}Devoluciones en efectivo registradas por la escuela: ${((Number(cierreExistente.devoluciones_efectivo_centavos) || 0) / 100).toLocaleString("es-MX", { minimumFractionDigits: 2 })}.
-              {cierreExistente.cerrado_por ? ` Registró: ${cierreExistente.cerrado_por}.` : ""}
-            </p>
+            <ul className="mt-1 space-y-0.5">
+              <li>Efectivo contado: {mxn(cierreExistente.efectivo_capturado_centavos)}</li>
+              <li>Efectivo registrado por el sistema: {mxn(cierreExistente.efectivo_registrado_centavos)}</li>
+              <li>Devoluciones en efectivo: {mxn(cierreExistente.devoluciones_efectivo_centavos)}</li>
+            </ul>
+            <p className="mt-1 font-semibold">{textoDiferencia(Number(cierreExistente.diferencia_efectivo_centavos) || 0)}</p>
+            {cierreExistente.cerrado_por ? <p className="mt-1">Registró: {cierreExistente.cerrado_por}.</p> : null}
           </div>
         ) : null}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
@@ -1714,6 +1740,29 @@ export default function CajaConciliacion() {
             </div>
           </CardContent>
         </Card>
+
+        <Dialog open={confirmarCierreAbierto} onOpenChange={(abierto) => { if (!cerrarCaja.isPending) setConfirmarCierreAbierto(abierto); }}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Confirmar cierre de caja</DialogTitle>
+              <DialogDescription>
+                Vas a cerrar la caja del {fechaCierre} con un efectivo contado de {mxn(Math.round((Number(efectivoCapturado) || 0) * 100))}.
+              </DialogDescription>
+            </DialogHeader>
+            <p className="text-sm text-slate-700">
+              El corte no se puede deshacer. Después de cerrarlo ya no se podrán registrar cobros en efectivo ni pagos manuales de este día.
+              Al terminar verás si hubo sobrante o faltante.
+            </p>
+            <div className="flex justify-end gap-3 pt-3">
+              <Button variant="outline" onClick={() => setConfirmarCierreAbierto(false)} disabled={cerrarCaja.isPending}>
+                Cancelar
+              </Button>
+              <Button variant="destructive" onClick={confirmarCierre} disabled={cerrarCaja.isPending}>
+                {cerrarCaja.isPending ? "Cerrando..." : "Confirmar cierre de caja"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
     );
   };

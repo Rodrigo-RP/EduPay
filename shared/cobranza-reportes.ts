@@ -240,7 +240,7 @@ export function aTxt(titulo: string, contenido: ContenidoReporte, meta: { instit
 }
 
 /** Solo se incrusta un logotipo que sea una imagen en línea o una dirección https; cualquier otra cosa se omite. */
-function logoSeguro(logoUrl?: string | null): string | null {
+export function logoSeguro(logoUrl?: string | null): string | null {
   if (!logoUrl) return null;
   return /^(data:image\/(png|jpeg|jpg|gif|webp|svg\+xml);base64,|https:\/\/)/i.test(logoUrl) ? logoUrl : null;
 }

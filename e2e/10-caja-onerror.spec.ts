@@ -83,6 +83,8 @@ test.describe("Caja — onError: toast de error aparece, onSuccess no corre", ()
       await expect(btnCerrar).toBeVisible({ timeout: 6_000 });
       await page.getByLabel(/efectivo contado en caja/i).fill("100.00");
       await btnCerrar.click();
+      // El corte pide confirmación antes de enviarse.
+      await page.getByRole("button", { name: /confirmar cierre de caja/i }).click();
 
       // ── 4. El toast de error debe aparecer ───────────────────────────────
       //      shadcn/ui Toast renderiza en un viewport con role="region"

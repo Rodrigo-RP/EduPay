@@ -212,6 +212,8 @@ test.describe("Caja — efectivo y cierre con persistencia", () => {
       response.url().includes("/api/caja/cerrar-dia") && response.request().method() === "POST",
     );
     await page.getByRole("button", { name: /cerrar caja del día/i }).click();
+    // El corte es irreversible: la interfaz pide confirmación antes de enviarlo.
+    await page.getByRole("button", { name: /confirmar cierre de caja/i }).click();
     const closedResponse = await closed;
     const closedBody = await closedResponse.json() as { cierre: { id: number; pagos_procesados: number } };
     closureId = Number(closedBody.cierre.id);

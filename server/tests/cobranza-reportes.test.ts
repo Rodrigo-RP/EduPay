@@ -10,6 +10,7 @@ import {
   construirReporteGestion,
   escapeHtml,
   fechaCorta,
+  logoSeguro,
   listadoDeCuentas,
   resumenEjecutivo,
   seguimientoDePromesas,
@@ -115,6 +116,15 @@ describe("formatos de salida", () => {
     const conLogo = aHtml("R", { columnas: ["A"], filas: [] }, { ...meta, logoUrl: "data:image/png;base64,AAAA" });
     expect(conLogo).toContain('src="data:image/png;base64,AAAA"');
     expect(conLogo).toContain("Sin registros para este reporte.");
+  });
+
+  it("logoSeguro: solo imagen en línea o https", () => {
+    expect(logoSeguro("data:image/png;base64,AAAA")).toBe("data:image/png;base64,AAAA");
+    expect(logoSeguro("https://ejemplo.mx/logo.png")).toBe("https://ejemplo.mx/logo.png");
+    expect(logoSeguro("javascript:alert(1)")).toBeNull();
+    expect(logoSeguro("http://ejemplo.mx/logo.png")).toBeNull();
+    expect(logoSeguro("data:text/html;base64,AAAA")).toBeNull();
+    expect(logoSeguro(null)).toBeNull();
   });
 
   it("TXT: encabezado, columnas y conteo de registros", () => {

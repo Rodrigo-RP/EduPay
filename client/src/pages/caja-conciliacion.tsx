@@ -1,6 +1,7 @@
 import { schoolDate, SCHOOL_TIME_ZONE } from "@shared/school-date";
 import { aHtml, escapeHtml, fechaCorta, logoSeguro, type ContenidoReporte } from "@shared/cobranza-reportes";
 import { importeEnLetras } from "@shared/importe-en-letras";
+import { leerExtractoCsv, type FilaExtracto } from "@shared/csv-bancario";
 // Módulo 4: Caja y conciliación - Pagos manual, control bancario, conciliación automática
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -758,7 +759,9 @@ export default function CajaConciliacion() {
       referencia: "",
       monto: "",
       fecha: "",
-      concepto: ""
+      concepto: "",
+      nombre: "",
+      clabe: ""
     });
 
     const registrarTransferencia = useMutation({
@@ -770,6 +773,8 @@ export default function CajaConciliacion() {
             referencia: data.referencia,
             monto: data.monto,
             descripcion: data.concepto,
+            nombre: data.nombre.trim() || undefined,
+            clabe: data.clabe.replace(/[\s-]/g, "") || undefined,
             tipo: "credito",
           }),
         });
@@ -782,7 +787,7 @@ export default function CajaConciliacion() {
             ? `Movimiento ${result.transaccion.referencia} registrado y pendiente de conciliación.`
             : "El movimiento bancario se registró y quedó pendiente de conciliación.",
         });
-        setTransferenciasForm({ referencia: "", monto: "", fecha: "", concepto: "" });
+        setTransferenciasForm({ referencia: "", monto: "", fecha: "", concepto: "", nombre: "", clabe: "" });
         queryClient.invalidateQueries({ queryKey: ["/api/caja/movimientos-banco"] });
         queryClient.invalidateQueries({ queryKey: ["/api/caja/estadisticas-conciliacion"] });
       },
@@ -850,7 +855,33 @@ export default function CajaConciliacion() {
                   placeholder="Ej. Transferencia identificada en ventanilla"
                 />
               </div>
+
+          <div>
+                <Label htmlFor="nombre_ordenante_transferencia">Nombre del ordenante (opcional)</Label>
+                <Input
+                  id="nombre_ordenante_transferencia"
+                  value={transferenciasForm.nombre}
+                  maxLength={255}
+                  onChange={(e) => setTransferenciasForm({...transferenciasForm, nombre: e.target.value})}
+                  placeholder="Como aparece en el banco"
+                />
+              </div>
+
+          <div>
+                <Label htmlFor="clabe_ordenante_transferencia">CLABE del ordenante (opcional)</Label>
+                <Input
+                  id="clabe_ordenante_transferencia"
+                  inputMode="numeric"
+                  maxLength={22}
+                  value={transferenciasForm.clabe}
+                  onChange={(e) => setTransferenciasForm({...transferenciasForm, clabe: e.target.value})}
+                  placeholder="18 dígitos"
+                />
+              </div>
             </div>
+            <p className="mt-2 text-xs text-slate-500">
+              Con el nombre y la CLABE de quien transfiere, la conciliación automática puede identificar a la familia; sin ellos solo compara el monto.
+            </p>
 
             <Button 
               onClick={() => {
@@ -858,6 +889,14 @@ export default function CajaConciliacion() {
                   toast({
                     title: "Campos requeridos",
                     description: "Captura fecha, referencia, monto y descripción del movimiento.",
+                    variant: "destructive",
+                  });
+                  return;
+                }
+                if (transferenciasForm.clabe.trim() && !/^\d{18}$/.test(transferenciasForm.clabe.replace(/[\s-]/g, ""))) {
+                  toast({
+                    title: "CLABE no válida",
+                    description: "La CLABE del ordenante debe tener 18 dígitos.",
                     variant: "destructive",
                   });
                   return;
@@ -876,6 +915,9 @@ export default function CajaConciliacion() {
         <Card>
           <CardHeader>
             <CardTitle>Movimientos bancarios recientes</CardTitle>
+            {Array.isArray(movimientosBanco) && movimientosBanco.length >= 100 && (
+              <p className="text-xs text-slate-500">Se muestran los 100 movimientos más recientes.</p>
+            )}
           </CardHeader>
           <CardContent>
         <div className="space-y-2">
@@ -887,14 +929,20 @@ export default function CajaConciliacion() {
             <div key={movimiento.id} className="flex items-center justify-between p-3 border rounded">
               <div>
                 <div className="font-medium">{movimiento.referencia}</div>
-                <div className="text-sm text-slate-600">{movimiento.fecha} • {movimiento.descripcion}</div>
+                <div className="text-sm text-slate-600">{fechaCorta(movimiento.fecha)} • {movimiento.descripcion}</div>
+                {movimiento.nombre_ordenante ? (
+                  <div className="text-xs text-slate-500">Ordenante: {movimiento.nombre_ordenante}</div>
+                ) : null}
                   </div>
               <div className="flex items-center gap-3">
                 <div className="text-right">
                   <div className="font-semibold">${(Number(movimiento.monto_centavos) / 100).toLocaleString("es-MX", { minimumFractionDigits: 2 })}</div>
                     </div>
+                    {movimiento.tipo === "debito" ? <Badge variant="outline">Débito</Badge> : null}
                     <Badge variant={movimiento.estado_conciliacion === "conciliado" ? "default" : "secondary"}>
-                      {movimiento.estado_conciliacion === "conciliado" ? "Conciliado" : "Pendiente"}
+                      {movimiento.estado_conciliacion === "conciliado"
+                        ? "Conciliado"
+                        : movimiento.estado_conciliacion === "no_identificado" ? "Sin identificar" : "Pendiente"}
                     </Badge>
                   </div>
                 </div>
@@ -909,14 +957,17 @@ export default function CajaConciliacion() {
   // ── Importador SPEI — pegado de extracto bancario CSV ─────────────────────
   const ImportadorSPEI = () => {
     const { data: currentUser } = useQuery<any>({ queryKey: ["/api/auth/user"] });
-    const campusId = (currentUser as any)?.campus_id || 1;
+    // Sin campus en la sesión no se consulta ni se concilia (antes caía al campus 1).
+    const campusId: number | undefined = (currentUser as any)?.campus_id ?? undefined;
     const [csvTexto, setCsvTexto] = useState("");
-    const [transacciones, setTransacciones] = useState<any[]>([]);
+    const [transacciones, setTransacciones] = useState<FilaExtracto[]>([]);
+    const [omitidas, setOmitidas] = useState(0);
     const [parseado, setParseado] = useState(false);
     const [seleccionadas, setSeleccionadas] = useState<Set<number>>(new Set());
 
     const { data: txImportadas } = useQuery<any[]>({
       queryKey: ["/api/conciliacion/transacciones", campusId],
+      enabled: Boolean(campusId),
     });
 
     const importar = useMutation({
@@ -934,7 +985,11 @@ export default function CajaConciliacion() {
         queryClient.invalidateQueries({ queryKey: ["/api/caja/movimientos-banco"] });
         queryClient.invalidateQueries({ queryKey: ["/api/caja/estadisticas-conciliacion"] });
       },
-      onError: () => toast({ title: "Error al importar", variant: "destructive" }),
+      onError: (error: any) => {
+        const msg = error?.message ?? "";
+        const detalle = msg.includes(": ") ? msg.slice(msg.indexOf(": ") + 2) : msg;
+        toast({ title: "Error al importar", description: detalle || "No se importó ningún movimiento.", variant: "destructive" });
+      },
     });
 
     const autoMatch = useMutation({
@@ -957,32 +1012,19 @@ export default function CajaConciliacion() {
     });
 
     const parsearCSV = () => {
-      const lineas = csvTexto.trim().split("\n").filter(l => l.trim());
-      const txs: any[] = [];
-      for (const linea of lineas.slice(1)) {
-        const cols = linea.split(",").map(c => c.trim().replace(/^"|"$/g, ""));
-        if (cols.length >= 3) {
-          const monto = cols[2] ?? "";
-          txs.push({
-            fecha: cols[0] ?? "",
-            descripcion: cols[1] || "Sin descripción",
-            monto,
-            tipo: parseFloat(monto) > 0 ? "credito" : "debito",
-            referencia: cols[3] || "",
-            nombre: cols[4] || "",
-            clabe: cols[5] || "",
-          });
-        }
-      }
-      setTransacciones(txs);
-      setSeleccionadas(new Set(txs.map((_, i) => i)));
+      const { filas, omitidas: sinColumnas } = leerExtractoCsv(csvTexto);
+      setTransacciones(filas);
+      setOmitidas(sinColumnas);
+      setSeleccionadas(new Set(filas.map((_, i) => i)));
       setParseado(true);
     };
 
     const toggleSeleccion = (i: number) => setSeleccionadas(s => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; });
 
     const importarSeleccionadas = () => {
-      const txsFiltradas = transacciones.filter((_, i) => seleccionadas.has(i));
+      const txsFiltradas = transacciones
+        .filter((_, i) => seleccionadas.has(i))
+        .map(({ fecha, descripcion, monto, tipo, referencia, nombre, clabe }) => ({ fecha, descripcion, monto, tipo, referencia, nombre, clabe }));
       importar.mutate({ transacciones: txsFiltradas });
     };
 
@@ -1013,7 +1055,7 @@ export default function CajaConciliacion() {
               Pegar extracto bancario CSV
             </h3>
             {pendientes > 0 && (
-              <Button className="bg-teal-600 hover:bg-teal-700 gap-2" onClick={() => autoMatch.mutate()} disabled={autoMatch.isPending}>
+              <Button className="bg-teal-600 hover:bg-teal-700 gap-2" onClick={() => autoMatch.mutate()} disabled={autoMatch.isPending || !campusId}>
                 <RefreshCw className={`w-4 h-4 ${autoMatch.isPending ? "animate-spin" : ""}`} />
                 {autoMatch.isPending ? "Conciliando..." : `Auto-conciliar ${pendientes} pendientes`}
               </Button>
@@ -1043,6 +1085,12 @@ export default function CajaConciliacion() {
           <div className="bg-white rounded-xl border overflow-hidden">
             <div className="p-3 bg-teal-50 border-b flex items-center justify-between">
               <span className="text-sm font-semibold text-teal-800">{transacciones.length} transacciones detectadas</span>
+              {(omitidas > 0 || transacciones.some((tx) => tx.avisos.length > 0)) && (
+                <span className="text-xs text-amber-700">
+                  {omitidas > 0 ? `${omitidas} fila(s) omitidas por tener menos de 3 columnas. ` : ""}
+                  {transacciones.some((tx) => tx.avisos.length > 0) ? "Revisa la columna Aviso: el sistema rechazará esas filas." : ""}
+                </span>
+              )}
               <div className="flex gap-2">
                 <button className="text-xs text-teal-600 underline" onClick={() => setSeleccionadas(new Set(transacciones.map((_, i) => i)))}>Seleccionar todas</button>
                 <button className="text-xs text-slate-500 underline" onClick={() => setSeleccionadas(new Set())}>Ninguna</button>
@@ -1058,6 +1106,7 @@ export default function CajaConciliacion() {
                     <th className="p-2 text-right">Monto</th>
                     <th className="p-2 text-left">Referencia</th>
                     <th className="p-2 text-left">Ordenante</th>
+                    <th className="p-2 text-left">Aviso</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1066,9 +1115,10 @@ export default function CajaConciliacion() {
                       <td className="p-2"><input type="checkbox" checked={seleccionadas.has(i)} onChange={() => toggleSeleccion(i)} /></td>
                       <td className="p-2">{tx.fecha}</td>
                       <td className="p-2 max-w-[200px] truncate">{tx.descripcion}</td>
-                      <td className={`p-2 text-right font-semibold ${tx.monto > 0 ? "text-green-700" : "text-red-700"}`}>${Math.abs(tx.monto).toLocaleString("es-MX", { minimumFractionDigits: 2 })}</td>
+                      <td className={`p-2 text-right font-semibold ${tx.tipo === "credito" ? "text-green-700" : "text-red-700"}`}>${Math.abs(Number(tx.monto) || 0).toLocaleString("es-MX", { minimumFractionDigits: 2 })}</td>
                       <td className="p-2">{tx.referencia}</td>
                       <td className="p-2">{tx.nombre}</td>
+                      <td className="p-2 text-amber-700">{tx.avisos.join("; ")}</td>
                     </tr>
                   ))}
                 </tbody>

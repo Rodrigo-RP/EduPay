@@ -198,6 +198,11 @@ Prioridad alta: CAJ-01 (excedente del cobro en efectivo), CAJ-04 (HTML del recib
 - CAJ-15: el cierre de caja es la pestaña "Cierre de caja"; los e2e 10 y 24 cambian de pestaña (sin quitar aserciones).
 - CAJ-18: se quitó "dry_run=true" del texto. CAJ-19: los ejemplos "5000" de monto pasan a "0.00". El nombre de la pestaña "Registro de Pagos Manual" no se cambió (los e2e lo usan).
 
+**Tercera corrección, 29-dic-2026 (sin commit):** CAJ-16 y CAJ-17.
+- CAJ-16: la transferencia manual captura nombre y CLABE del ordenante (opcionales, CLABE de 18 dígitos); la lista muestra fecha legible, ordenante, débito y el estado "Sin identificar", y avisa cuando solo caben los 100 más recientes. Sigue registrando solo créditos y sin paginar.
+- CAJ-17: el CSV pegado se lee con `shared/csv-bancario.ts` (comas y saltos dentro de comillas, comillas dobles, montos con $ y comas de miles, fechas AAAA-MM-DD o DD/MM/AAAA). La vista previa tiene columna Aviso por fila (fecha, monto o CLABE inválidos) y cuenta las filas omitidas por tener menos de 3 columnas; las filas con aviso siguen siendo seleccionables porque el e2e CB-02 comprueba que el servidor rechaza el lote. Sin campus en la sesión ya no se consulta ni se concilia (antes caía al campus 1) y el error de importación muestra el mensaje del servidor.
+- Pendiente de CAJ-17: la importación CSV no usa la vista previa del servidor (`dry_run`) como el PDF.
+
 **Lo real de la pantalla (se conserva):** cobro en efectivo con llave de idempotencia, candado por día y bloqueo después del corte; importación de estado de cuenta BBVA/Santander con vista previa y confirmación; cierre persistido con auditoría.
 
 ## 5. Decisiones y reglas ya tomadas
@@ -229,6 +234,7 @@ Prioridad alta: CAJ-01 (excedente del cobro en efectivo), CAJ-04 (HTML del recib
 | 28-dic-2026 | Se encontró que las cifras ya estaban unificadas desde el 7-dic; se corrigió la sección 5 del inventario |
 | 29-dic-2026 | Cotejo de Cuentas por Cobrar (10 capturas): CXC-01 a CXC-15; hallazgos de prioridad alta en reportes con datos inventados y en promesas de pago |
 | 29-dic-2026 | Cotejo de Caja y Conciliación (6 capturas y código): CAJ-01 a CAJ-19; altas en excedente de efectivo, HTML del recibo, conciliación sin aviso y cierre de caja |
+| 29-dic-2026 | Corrección de CAJ-16 y CAJ-17 (ordenante en transferencia manual, lector de CSV con comillas y avisos); pruebas de `csv-bancario`; e2e no corridos |
 | 29-dic-2026 | Corrección de CAJ-03, CAJ-05, CAJ-14, CAJ-15, CAJ-18 y CAJ-19 (importe en letras, cierre en pestaña propia, reporte del corte); e2e 10 y 24 cambian de pestaña; no corridos |
 | 29-dic-2026 | Corrección de CAJ-04, CAJ-11 y CAJ-12 en Caja y Conciliación; e2e 10 y 24 ajustados al paso de confirmación; no corridos |
 | 29-dic-2026 | Primera corrección de código: Cuentas por Cobrar (reportes reales, textos veraces, selectores, filtros). tsc y build correctos; prueba nueva de 10 casos pasa; e2e no corridos |

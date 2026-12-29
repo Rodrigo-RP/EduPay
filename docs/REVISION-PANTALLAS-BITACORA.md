@@ -36,7 +36,7 @@ Estado: **cotejada** (captura contrastada con el código), **pendiente** (sin ca
 | Pagos (lista y Conciliación) | cotejada | Caja y banco (pestaña) | PAG-01 a PAG-09 |
 | Cuentas por Cobrar (lista, seguimiento, reportes y diálogos) | cotejada | Cobranza | CXC-01 a CXC-15 |
 | Caja y Conciliación (5 pestañas y cierre de caja) | cotejada | Caja y banco | CAJ-01 a CAJ-19 |
-| Excepciones bancarias | pendiente | Caja y banco | |
+| Excepciones bancarias (bandeja, resolver, devoluciones) | cotejada | Caja y banco | EXC-01 a EXC-11 |
 | Reportes Financieros | pendiente | Reportes | |
 | Catálogo Productos | pendiente | Catálogo y precios | |
 | Asignación de Precios | pendiente | Catálogo y precios | |
@@ -205,6 +205,25 @@ Prioridad alta: CAJ-01 (excedente del cobro en efectivo), CAJ-04 (HTML del recib
 
 **Lo real de la pantalla (se conserva):** cobro en efectivo con llave de idempotencia, candado por día y bloqueo después del corte; importación de estado de cuenta BBVA/Santander con vista previa y confirmación; cierre persistido con auditoría.
 
+### Excepciones bancarias
+Prioridad alta: EXC-01 (un fallo se muestra como "todo conciliado"), EXC-02 (un retiro del banco puede aplicarse como pago) y EXC-03 (un pago parcial solo puede descartarse).
+
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| EXC-01 | Si la consulta falla (sin permiso, error del servidor, sesión vencida) o el usuario no tiene campus (superadmin), la pantalla muestra "Sin excepciones pendientes. Todos los pagos bancarios están conciliados": no se maneja el error | E | `excepciones-conciliacion.tsx:73-83, 237-244` | E2 |
+| EXC-02 | El servidor deja aplicar a un cargo un movimiento de tipo débito (retiro del banco): al resolver no revisa `tipo`. Además los débitos pendientes salen como excepciones, cuentan en la insignia del menú y en "Por conciliar" de Caja, y la conciliación automática nunca los toma (solo créditos) | D/S | `conciliacion.ts:1809-1817, 1884-1931, 975-981` | E2, P-28 |
+| EXC-03 | Un pago parcial o de otro importe no se puede aplicar (tolerancia de 1 peso contra el neto del cargo, sin considerar abonos previos). El mensaje del servidor manda a "Marcar como no escolar", que saca el dinero de la cobranza (estado `ignorado`); la pantalla solo ofrece "Descartar (no escolar)", con motivos como "Pago identificado manualmente" y "Duplicado confirmado". Un pago real parcial termina descartado sin quedar en la cuenta | D/E | `conciliacion.ts:1917-1931, 2027-2035`, `:152-157, 342-353` | P-27 |
+| EXC-04 | Ver la bandeja usa permisos, pero Resolver usa una lista fija de roles con `caja` y `auxiliar_caja` (no son roles actuales): contador general y auxiliar contable la ven y reciben 403 al resolver; el botón se muestra a todos (igual que CAJ-10) [NO VERIFICADO con la matriz de permisos] | S/E | `conciliacion.ts:1803-1807, 1863-1866` | E2 |
+| EXC-05 | Tras resolver una excepción bancaria se invalida el tablero del campus 48 fijo (`/api/admin/dashboard/48`) y no se avisa al menú: la insignia de excepciones no se actualiza (las tarjetas de Stripe y saldos sí emiten `exceptions-updated`) | E | `:122-123`, `sidebar.tsx:36` | E2 |
+| EXC-06 | El selector "Cargo a aplicar" lista todos los cargos pendientes del campus en un solo desplegable, sin búsqueda ni orden por monto o alumno; el servidor no limita la consulta | E | `:390-394`, `conciliacion.ts:1819-1831` | E2 |
+| EXC-07 | Los KPI mezclan orígenes: "Excepciones pendientes" y "Monto sin identificar" suman bancarias, Stripe, saldos a favor y devoluciones; el título dice "Transacciones sin identificar", el subtítulo solo habla de pagos bancarios y "Días promedio" cuenta solo las bancarias. El buscador solo filtra las bancarias | E | `:185-211, 247-256` | E2 |
+| EXC-08 | El panel "Devoluciones de saldo a favor" vive aquí (solo superadmin y administrador general), con etiquetas y botones sin el estilo del sistema, texto técnico ("aviso firmado") y pide un código de autenticación sin explicar cómo obtenerlo | M/V | `:183`, `credit-refunds-panel.tsx:94-146` | E1 (Familias o Caja) |
+| EXC-09 | La pantalla, el panel y las tarjetas usan `fetch` con el token del almacenamiento local en lugar de `apiRequest`: una sesión vencida no se trata como en el resto del sistema | R | `:77, 107`, `credit-refunds-panel.tsx:21`, `family-credit-card.tsx:31`, `stripe-review-card.tsx:36` | E2 |
+| EXC-10 | Descartar no se puede revertir ni consultar desde la interfaz: el estado `ignorado` no aparece en ninguna lista [NO VERIFICADO fuera de esta pantalla] | E | `conciliacion.ts:2027-2035` | P-27 |
+| EXC-11 | Detalles: fechas crudas (`split("T")`, "Fecha local: ..."), CLABE completa visible, etiqueta "Nota (opcional)" con condición que da lo mismo, opción "Descartar (no escolar)" con motivos que no son "no escolar" | V | `:273, 304, 406`, `stripe-review-card.tsx:60` | E2 |
+
+**Lo real de la pantalla (se conserva):** resolución con bloqueo de fila y auditoría, validación del importe antes de aplicar, tarjetas de Stripe con doble confirmación y justificación, devoluciones con segunda confirmación y código de autenticación, y saldos a favor que se asignan o aplican con un clic.
+
 ## 5. Decisiones y reglas ya tomadas
 
 | Fecha | Decisión | Dónde |
@@ -234,6 +253,7 @@ Prioridad alta: CAJ-01 (excedente del cobro en efectivo), CAJ-04 (HTML del recib
 | 28-dic-2026 | Se encontró que las cifras ya estaban unificadas desde el 7-dic; se corrigió la sección 5 del inventario |
 | 29-dic-2026 | Cotejo de Cuentas por Cobrar (10 capturas): CXC-01 a CXC-15; hallazgos de prioridad alta en reportes con datos inventados y en promesas de pago |
 | 29-dic-2026 | Cotejo de Caja y Conciliación (6 capturas y código): CAJ-01 a CAJ-19; altas en excedente de efectivo, HTML del recibo, conciliación sin aviso y cierre de caja |
+| 29-dic-2026 | Cotejo de Excepciones bancarias (2 capturas y código): EXC-01 a EXC-11; altas en errores mostrados como "todo conciliado", retiros aplicables como pago y pagos parciales que solo se descartan |
 | 29-dic-2026 | Corrección de CAJ-16 y CAJ-17 (ordenante en transferencia manual, lector de CSV con comillas y avisos); pruebas de `csv-bancario`; e2e no corridos |
 | 29-dic-2026 | Corrección de CAJ-03, CAJ-05, CAJ-14, CAJ-15, CAJ-18 y CAJ-19 (importe en letras, cierre en pestaña propia, reporte del corte); e2e 10 y 24 cambian de pestaña; no corridos |
 | 29-dic-2026 | Corrección de CAJ-04, CAJ-11 y CAJ-12 en Caja y Conciliación; e2e 10 y 24 ajustados al paso de confirmación; no corridos |
@@ -241,4 +261,4 @@ Prioridad alta: CAJ-01 (excedente del cobro en efectivo), CAJ-04 (HTML del recib
 
 ## 8. Siguiente paso
 
-Cotejar Excepciones bancarias (siguiente en el menú) con el prefijo `EXC-`; mantener juntas las de Caja y banco (Pagos, Caja y Conciliación, Excepciones). Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.
+Cotejar Reportes Financieros (siguiente en el menú) con el prefijo `REP-`. La familia Caja y banco (Pagos, Caja y Conciliación, Excepciones) ya está cotejada completa. Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.

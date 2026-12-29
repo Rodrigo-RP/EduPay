@@ -66,10 +66,10 @@ test.describe("Caja — onError: toast de error aparece, onSuccess no corre", ()
         });
       });
 
-      // ── 2. Activar el tab "Conciliación automática" ──────────────────────
-      //      El botón "Cerrar caja del día" vive en ConciliacionAutomatica,
+      // ── 2. Activar el tab "Cierre de caja" ───────────────────────────────
+      //      El botón "Cerrar caja del día" vive en CierreDeCaja,
       //      que solo se monta cuando este tab está activo.
-      const tabConciliacion = page.getByRole("tab", { name: /conciliación automática/i });
+      const tabConciliacion = page.getByRole("tab", { name: /cierre de caja/i });
       await expect(tabConciliacion).toBeVisible({ timeout: 8_000 });
       await tabConciliacion.click();
 

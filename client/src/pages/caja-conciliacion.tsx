@@ -1,5 +1,6 @@
 import { schoolDate, SCHOOL_TIME_ZONE } from "@shared/school-date";
-import { escapeHtml, logoSeguro } from "@shared/cobranza-reportes";
+import { aHtml, escapeHtml, fechaCorta, logoSeguro, type ContenidoReporte } from "@shared/cobranza-reportes";
+import { importeEnLetras } from "@shared/importe-en-letras";
 // Módulo 4: Caja y conciliación - Pagos manual, control bancario, conciliación automática
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -25,9 +26,7 @@ import {
   Calculator,
   Download,
   Upload,
-  RefreshCw,
-  Mail,
-  MessageCircle
+  RefreshCw
 } from "lucide-react";
 
 type ManualPaymentOptions = {
@@ -186,30 +185,20 @@ export default function CajaConciliacion() {
     }
   };
 
-  const shareReceipt = async (htmlContent: string, method: 'email' | 'whatsapp' | 'download') => {
+  const descargarReciboPng = async (htmlContent: string) => {
     try {
       const filename = `recibo-fiscal-${Date.now()}`;
-      if (method === 'download') {
-        const blob = await generatePDFFromHTML(htmlContent, filename);
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${filename}.png`;
-        a.click();
-        URL.revokeObjectURL(url);
-        toast({ title: "Recibo descargado", description: "El recibo se ha descargado como imagen PNG" });
-      } else if (method === 'email') {
-        const subject = "Recibo de Pago - Edupay";
-        const body = "Adjunto el recibo de pago correspondiente.";
-        window.open(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank');
-        toast({ title: "Compartir por email", description: "Se abrió tu cliente de email para compartir el recibo" });
-      } else if (method === 'whatsapp') {
-        window.open(`https://wa.me/?text=${encodeURIComponent("Recibo de pago - Edupay")}`, '_blank');
-        toast({ title: "Compartir por WhatsApp", description: "Se abrió WhatsApp para compartir el recibo" });
-      }
+      const blob = await generatePDFFromHTML(htmlContent, filename);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${filename}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast({ title: "Recibo descargado", description: "El recibo se ha descargado como imagen PNG" });
     } catch (error) {
-      console.error('Error compartiendo recibo:', error);
-      toast({ title: "Error", description: "Ocurrió un error al compartir el recibo", variant: "destructive" });
+      console.error('Error descargando recibo:', error);
+      toast({ title: "Error", description: "No se pudo generar la imagen del recibo", variant: "destructive" });
     }
   };
 
@@ -494,7 +483,7 @@ export default function CajaConciliacion() {
   
           <div class="amount-total">
               <h3>TOTAL: $${pagoData.monto ? parseFloat(pagoData.monto).toLocaleString() : '0.00'} MXN</h3>
-              <p>SON: ${convertirNumeroALetras(pagoData.monto || '0')} PESOS MEXICANOS</p>
+              <p>SON: ${importeEnLetras(Math.round((parseFloat(pagoData.monto) || 0) * 100))}</p>
           </div>
   
           <div class="fiscal-info">
@@ -528,97 +517,6 @@ export default function CajaConciliacion() {
       setShowReceiptOptions(true);
       
       return receiptContent;
-    };
-
-    const generatePDFFromHTML = async (htmlContent: string, filename: string) => {
-      try {
-        const tempDiv = document.createElement('div');
-        tempDiv.innerHTML = htmlContent;
-        tempDiv.style.position = 'absolute';
-        tempDiv.style.left = '-9999px';
-        tempDiv.style.top = '-9999px';
-        tempDiv.style.width = '800px';
-        tempDiv.style.backgroundColor = 'white';
-        tempDiv.style.padding = '20px';
-        document.body.appendChild(tempDiv);
-
-        const html2canvas = await import('html2canvas');
-        
-        const canvas = await html2canvas.default(tempDiv, {
-          scale: 2,
-          useCORS: true,
-          allowTaint: true,
-          backgroundColor: 'white'
-        });
-
-        document.body.removeChild(tempDiv);
-
-        return new Promise<Blob>((resolve) => {
-          canvas.toBlob((blob) => {
-            if (blob) {
-              resolve(blob);
-            }
-          }, 'image/png');
-        });
-      } catch (error) {
-        console.error('Error generando PDF:', error);
-        throw error;
-      }
-    };
-
-    const shareReceipt = async (htmlContent: string, method: 'email' | 'whatsapp' | 'download') => {
-      try {
-        const filename = `recibo-fiscal-${Date.now()}`;
-        
-        if (method === 'download') {
-          const blob = await generatePDFFromHTML(htmlContent, filename);
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `${filename}.png`;
-          a.click();
-          URL.revokeObjectURL(url);
-          
-          toast({
-            title: "Recibo descargado",
-            description: "El recibo se ha descargado como imagen PNG"
-          });
-        } else if (method === 'email') {
-          const subject = "Recibo de Pago - Edupay";
-          const body = "Adjunto el recibo de pago correspondiente.";
-          const mailtoUrl = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-          window.open(mailtoUrl, '_blank');
-          
-          toast({
-            title: "Compartir por email",
-            description: "Se abrió tu cliente de email para compartir el recibo"
-          });
-        } else if (method === 'whatsapp') {
-          const message = "Recibo de pago - Edupay";
-          const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
-          window.open(whatsappUrl, '_blank');
-          
-          toast({
-            title: "Compartir por WhatsApp",
-            description: "Se abrió WhatsApp para compartir el recibo"
-          });
-        }
-      } catch (error) {
-        console.error('Error compartiendo recibo:', error);
-        toast({
-          title: "Error",
-          description: "Ocurrió un error al compartir el recibo",
-          variant: "destructive"
-        });
-      }
-    };
-
-    const convertirNumeroALetras = (numero: string) => {
-      const num = parseFloat(numero || '0');
-      if (num === 0) return 'CERO';
-      if (num < 1000) return `${Math.floor(num).toString().toUpperCase()}`;
-      if (num < 1000000) return `${Math.floor(num / 1000)} MIL ${Math.floor(num % 1000)}`;
-      return `${Math.floor(num / 1000000)} MILLONES ${Math.floor((num % 1000000) / 1000)} MIL ${Math.floor(num % 1000)}`;
     };
 
     const handleRegistrarPagoEfectivo = () => {
@@ -771,7 +669,7 @@ export default function CajaConciliacion() {
                   type="number"
                   value={pagoForm.monto}
                   onChange={(e) => setPagoForm({...pagoForm, monto: e.target.value})}
-                  placeholder="5000"
+                  placeholder="0.00"
                 />
               </div>
 
@@ -929,7 +827,7 @@ export default function CajaConciliacion() {
                   type="number"
                   value={transferenciasForm.monto}
                   onChange={(e) => setTransferenciasForm({...transferenciasForm, monto: e.target.value})}
-                  placeholder="5000"
+                  placeholder="0.00"
                 />
               </div>
 
@@ -1389,7 +1287,7 @@ export default function CajaConciliacion() {
           {!final && (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <p className="text-sm text-slate-600">
-                La vista previa se ejecutó con <strong>dry_run=true</strong>; la base de datos no cambió.
+                La vista previa no guardó nada: los movimientos solo se registran al confirmar la importación.
               </p>
               <Button
                 className="bg-blue-600 hover:bg-blue-700"
@@ -1503,14 +1401,9 @@ export default function CajaConciliacion() {
 
   // Conciliación automática con bancos
   const ConciliacionAutomatica = () => {
-    const fechaCierre = schoolDate();
     const { data: estadisticasConciliacion } = useQuery<any>({
       queryKey: ["/api/caja/estadisticas-conciliacion"],
     });
-    const { data: cierreData, isLoading: cargandoCierre } = useQuery<any>({
-      queryKey: [`/api/caja/cierre-dia?fecha=${fechaCierre}`],
-    });
-    const cierreExistente = cierreData?.cierre;
 
     const ejecutarConciliacion = useMutation({
       mutationFn: () => apiRequest("/api/caja/ejecutar-conciliacion", { method: "POST", body: JSON.stringify({}) }),
@@ -1532,58 +1425,6 @@ export default function CajaConciliacion() {
       },
     });
 
-    const cerrarCaja = useMutation({
-      mutationFn: async (data: any) => {
-        const response = await apiRequest("/api/caja/cerrar-dia", {
-          method: "POST",
-          body: JSON.stringify(data),
-        });
-        return response.json();
-      },
-      onSuccess: (data: any) => {
-        setConfirmarCierreAbierto(false);
-        setEfectivoCapturado("");
-        setObservacionesCierre("");
-        toast({
-          title: "Caja cerrada",
-          description: `El corte del ${data.cierre.fecha} quedó registrado. ${textoDiferencia(Number(data.cierre.diferencia_efectivo_centavos) || 0)}`,
-        });
-        queryClient.invalidateQueries({ queryKey: [`/api/caja/cierre-dia?fecha=${fechaCierre}`] });
-      },
-      onError: (error: any) => {
-        setConfirmarCierreAbierto(false);
-        const msg = error?.message ?? "";
-        const body = msg.includes(": ") ? msg.slice(msg.indexOf(": ") + 2) : msg;
-        toast({
-          title: "Error al cerrar caja",
-          description: body || "No se pudo realizar el corte de caja",
-          variant: "destructive",
-        });
-      },
-    });
-
-    // El corte no se puede deshacer: el botón solo abre la confirmación; el cierre se envía desde ahí.
-    const registrarCierre = () => {
-      const monto = Number(efectivoCapturado);
-      if (efectivoCapturado.trim() === "" || !Number.isFinite(monto) || monto < 0) {
-        toast({
-          title: "Efectivo inválido",
-          description: "Captura el efectivo contado en caja (0 si no hay efectivo) como un importe igual o mayor a cero.",
-          variant: "destructive",
-        });
-        return;
-      }
-      setConfirmarCierreAbierto(true);
-    };
-
-    const confirmarCierre = () => {
-      const monto = Number(efectivoCapturado);
-      cerrarCaja.mutate({
-        fecha: fechaCierre,
-        efectivo_capturado_centavos: Math.round(monto * 100),
-        observaciones: observacionesCierre,
-      });
-    };
 
     return (
       <div className="space-y-6">
@@ -1663,6 +1504,110 @@ export default function CajaConciliacion() {
           </CardContent>
         </Card>
 
+      </div>
+    );
+  };
+
+  // Cierre de caja diario: pestaña propia, independiente de la conciliación bancaria.
+  const CierreDeCaja = () => {
+    const fechaCierre = schoolDate();
+    const { data: cierreData, isLoading: cargandoCierre } = useQuery<any>({
+      queryKey: [`/api/caja/cierre-dia?fecha=${fechaCierre}`],
+    });
+    const cierreExistente = cierreData?.cierre;
+
+    // Reporte imprimible del corte (Guardar como PDF desde el diálogo de impresión). Todo valor se escapa en aHtml.
+    const generarReporteCierre = () => {
+      if (!cierreExistente) return;
+      const diferencia = Number(cierreExistente.diferencia_efectivo_centavos) || 0;
+      const filas: string[][] = [
+        ["Fecha del corte", fechaCorta(cierreExistente.fecha), ""],
+        ["Efectivo contado", "", mxn(cierreExistente.efectivo_capturado_centavos)],
+        ["Efectivo registrado por el sistema", "", mxn(cierreExistente.efectivo_registrado_centavos)],
+        ["Devoluciones en efectivo", "", mxn(cierreExistente.devoluciones_efectivo_centavos)],
+        ["Diferencia de efectivo", textoDiferencia(diferencia), mxn(diferencia)],
+        ["Cobros del día que no son efectivo", "", mxn(cierreExistente.ingresos_bancarios_centavos)],
+        ["Total cobrado del día", `${Number(cierreExistente.pagos_procesados) || 0} pago(s)`, mxn(cierreExistente.total_cobrado_centavos)],
+        ["Registró", cierreExistente.cerrado_por || "—", ""],
+        ["Observaciones", cierreExistente.observaciones || "—", ""],
+        ...pagosEfectivoResumen.map((pago: any) => [
+          "Pago en efectivo",
+          `${pago.estudiante} — ${pago.concepto} (${new Date(pago.created_at).toLocaleTimeString("es-MX", { timeZone: SCHOOL_TIME_ZONE, hour: "2-digit", minute: "2-digit" })})`,
+          mxn(pago.monto_centavos),
+        ]),
+      ];
+      const contenido: ContenidoReporte = { columnas: ["Concepto", "Detalle", "Monto"], filas };
+      const html = aHtml(`Corte de caja del ${fechaCorta(cierreExistente.fecha)}`, contenido, {
+        institucion: institutionName || "Institución",
+        generado: new Date().toLocaleString("es-MX", { timeZone: SCHOOL_TIME_ZONE }),
+        logoUrl,
+      });
+      const ventana = window.open("", "_blank");
+      if (!ventana) {
+        toast({ title: "No se pudo abrir la vista de impresión", description: "Permite las ventanas emergentes de este sitio e inténtalo de nuevo.", variant: "destructive" });
+        return;
+      }
+      ventana.document.write(html);
+      ventana.document.close();
+      ventana.focus();
+      setTimeout(() => ventana.print(), 300);
+    };
+
+    const cerrarCaja = useMutation({
+      mutationFn: async (data: any) => {
+        const response = await apiRequest("/api/caja/cerrar-dia", {
+          method: "POST",
+          body: JSON.stringify(data),
+        });
+        return response.json();
+      },
+      onSuccess: (data: any) => {
+        setConfirmarCierreAbierto(false);
+        setEfectivoCapturado("");
+        setObservacionesCierre("");
+        toast({
+          title: "Caja cerrada",
+          description: `El corte del ${data.cierre.fecha} quedó registrado. ${textoDiferencia(Number(data.cierre.diferencia_efectivo_centavos) || 0)}`,
+        });
+        queryClient.invalidateQueries({ queryKey: [`/api/caja/cierre-dia?fecha=${fechaCierre}`] });
+      },
+      onError: (error: any) => {
+        setConfirmarCierreAbierto(false);
+        const msg = error?.message ?? "";
+        const body = msg.includes(": ") ? msg.slice(msg.indexOf(": ") + 2) : msg;
+        toast({
+          title: "Error al cerrar caja",
+          description: body || "No se pudo realizar el corte de caja",
+          variant: "destructive",
+        });
+      },
+    });
+
+    // El corte no se puede deshacer: el botón solo abre la confirmación; el cierre se envía desde ahí.
+    const registrarCierre = () => {
+      const monto = Number(efectivoCapturado);
+      if (efectivoCapturado.trim() === "" || !Number.isFinite(monto) || monto < 0) {
+        toast({
+          title: "Efectivo inválido",
+          description: "Captura el efectivo contado en caja (0 si no hay efectivo) como un importe igual o mayor a cero.",
+          variant: "destructive",
+        });
+        return;
+      }
+      setConfirmarCierreAbierto(true);
+    };
+
+    const confirmarCierre = () => {
+      const monto = Number(efectivoCapturado);
+      cerrarCaja.mutate({
+        fecha: fechaCierre,
+        efectivo_capturado_centavos: Math.round(monto * 100),
+        observaciones: observacionesCierre,
+      });
+    };
+
+    return (
+      <div className="space-y-6">
         {/* Cierre de caja */}
         <Card className="border-slate-200">
           <CardHeader>
@@ -1733,11 +1678,14 @@ export default function CajaConciliacion() {
                 <Calculator className="w-4 h-4 mr-2" />
                 {cierreExistente ? "Caja ya cerrada" : "Cerrar caja del día"}
               </Button>
-          <Button variant="outline" className="flex-1">
+          <Button variant="outline" className="flex-1" onClick={generarReporteCierre} disabled={!cierreExistente}>
                 <Download className="w-4 h-4 mr-2" />
-                Generar reporte
+                Generar reporte del corte
               </Button>
             </div>
+            {!cierreExistente && (
+              <p className="mt-2 text-xs text-slate-500">El reporte del corte estará disponible después de cerrar la caja.</p>
+            )}
           </CardContent>
         </Card>
 
@@ -1875,7 +1823,7 @@ export default function CajaConciliacion() {
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <div className="relative bg-white/95 backdrop-blur-sm rounded-2xl p-6 shadow-lg border border-white/40">
-            <TabsList className="grid w-full grid-cols-2 lg:grid-cols-5 bg-slate-100 rounded-xl h-auto">
+            <TabsList className="grid w-full grid-cols-2 lg:grid-cols-6 bg-slate-100 rounded-xl h-auto">
               <TabsTrigger value="efectivo" className="data-[state=active]:bg-white data-[state=active]:text-green-600 data-[state=active]:shadow-sm rounded-lg">
                 <Banknote className="w-4 h-4 mr-2" />
                 Registro de Pagos Manual
@@ -1895,6 +1843,10 @@ export default function CajaConciliacion() {
               <TabsTrigger value="archivo-bancario" className="data-[state=active]:bg-white data-[state=active]:text-blue-600 data-[state=active]:shadow-sm rounded-lg">
                 <FileCheck className="w-4 h-4 mr-2" />
                 Estado de cuenta
+              </TabsTrigger>
+              <TabsTrigger value="cierre" className="data-[state=active]:bg-white data-[state=active]:text-red-600 data-[state=active]:shadow-sm rounded-lg">
+                <Calculator className="w-4 h-4 mr-2" />
+                Cierre de caja
               </TabsTrigger>
             </TabsList>
           </div>
@@ -1918,6 +1870,10 @@ export default function CajaConciliacion() {
           <TabsContent value="archivo-bancario">
             <ImportadorEstadoCuenta />
           </TabsContent>
+
+          <TabsContent value="cierre">
+            <CierreDeCaja />
+          </TabsContent>
         </Tabs>
       </div>
 
@@ -1927,7 +1883,7 @@ export default function CajaConciliacion() {
           <DialogHeader>
             <DialogTitle>Opciones de Recibo Fiscal</DialogTitle>
             <DialogDescription>
-              Selecciona cómo deseas descargar o compartir el recibo fiscal generado
+              Descarga o imprime el recibo del pago confirmado
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -1939,7 +1895,7 @@ export default function CajaConciliacion() {
             />
             <div className="grid grid-cols-1 gap-3">
               <Button
-                onClick={() => shareReceipt(currentReceiptHTML, 'download')}
+                onClick={() => descargarReciboPng(currentReceiptHTML)}
                 className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700"
               >
                 <Download className="w-4 h-4" />
@@ -1975,24 +1931,6 @@ export default function CajaConciliacion() {
               >
                 <FileCheck className="w-4 h-4" />
                 Descargar HTML + Imprimir
-              </Button>
-              
-              <Button
-                onClick={() => shareReceipt(currentReceiptHTML, 'email')}
-                variant="outline"
-                className="flex items-center justify-center gap-2"
-              >
-                <Mail className="w-4 h-4" />
-                Enviar por Email
-              </Button>
-              
-              <Button
-                onClick={() => shareReceipt(currentReceiptHTML, 'whatsapp')}
-                variant="outline"
-                className="flex items-center justify-center gap-2 bg-green-50 hover:bg-green-100"
-              >
-                <MessageCircle className="w-4 h-4 text-green-600" />
-                Compartir por WhatsApp
               </Button>
             </div>
             

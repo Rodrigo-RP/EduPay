@@ -187,7 +187,7 @@ test.describe("Caja — efectivo y cierre con persistencia", () => {
   });
 
   test("CE-02: cierre por UI persiste snapshot; segundo POST da 409 y la UI conserva el cierre", async ({ page }) => {
-    await page.getByRole("tab", { name: /conciliación automática/i }).click();
+    await page.getByRole("tab", { name: /cierre de caja/i }).click();
     await expect(page.getByText(/cierre de caja diario/i).first()).toBeVisible();
     const expectedSnapshot = await db.query(
       `SELECT
@@ -245,7 +245,7 @@ test.describe("Caja — efectivo y cierre con persistencia", () => {
     expect(Number(duplicate.cierre?.id)).toBe(closureId);
 
     await page.reload();
-    await page.getByRole("tab", { name: /conciliación automática/i }).click();
+    await page.getByRole("tab", { name: /cierre de caja/i }).click();
     await expect(page.getByText(new RegExp(`Caja cerrada para el ${fechaHoy}`))).toBeVisible();
     await expect(page.getByRole("button", { name: /caja ya cerrada/i })).toBeDisabled();
   });

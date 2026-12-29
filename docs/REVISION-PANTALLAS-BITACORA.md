@@ -191,6 +191,13 @@ Prioridad alta: CAJ-01 (excedente del cobro en efectivo), CAJ-04 (HTML del recib
 - CAJ-11: "Cerrar caja del día" abre una confirmación que muestra la fecha y el efectivo contado y advierte que no se puede deshacer; además ya no se cierra con el campo de efectivo vacío. El formulario de cierre pasó al estado de la página para que un nuevo render no cierre el diálogo ni borre lo capturado. Los e2e `10-caja-onerror` y `24-caja-efectivo-cierre` ganaron el clic de confirmación (no se quitó ninguna aserción).
 - CAJ-12: después del cierre se muestran efectivo contado, efectivo registrado, devoluciones y la diferencia (sobrante, faltante o sin diferencia); el aviso de cierre también la indica.
 
+**Segunda corrección, 29-dic-2026 (sin commit):** CAJ-03, CAJ-05, CAJ-14, CAJ-15, CAJ-18 y CAJ-19.
+- CAJ-03: el "SON: ..." sale de `shared/importe-en-letras.ts` ("TRES MIL QUINIENTOS PESOS 50/100 M.N."), con prueba propia.
+- CAJ-05: se quitaron "Enviar por Email" y "Compartir por WhatsApp" (abrían mensajes vacíos) y las copias duplicadas de las funciones de imagen; quedan descargar PNG e imprimir. Enviar el recibo por correo real depende del módulo de correo (ver Parte 2 de Cuentas por Cobrar).
+- CAJ-14: "Generar reporte del corte" abre la vista de impresión del corte (efectivo contado y registrado, devoluciones, diferencia, cobros que no son efectivo, pagos en efectivo del día); se habilita solo después del cierre.
+- CAJ-15: el cierre de caja es la pestaña "Cierre de caja"; los e2e 10 y 24 cambian de pestaña (sin quitar aserciones).
+- CAJ-18: se quitó "dry_run=true" del texto. CAJ-19: los ejemplos "5000" de monto pasan a "0.00". El nombre de la pestaña "Registro de Pagos Manual" no se cambió (los e2e lo usan).
+
 **Lo real de la pantalla (se conserva):** cobro en efectivo con llave de idempotencia, candado por día y bloqueo después del corte; importación de estado de cuenta BBVA/Santander con vista previa y confirmación; cierre persistido con auditoría.
 
 ## 5. Decisiones y reglas ya tomadas
@@ -222,6 +229,7 @@ Prioridad alta: CAJ-01 (excedente del cobro en efectivo), CAJ-04 (HTML del recib
 | 28-dic-2026 | Se encontró que las cifras ya estaban unificadas desde el 7-dic; se corrigió la sección 5 del inventario |
 | 29-dic-2026 | Cotejo de Cuentas por Cobrar (10 capturas): CXC-01 a CXC-15; hallazgos de prioridad alta en reportes con datos inventados y en promesas de pago |
 | 29-dic-2026 | Cotejo de Caja y Conciliación (6 capturas y código): CAJ-01 a CAJ-19; altas en excedente de efectivo, HTML del recibo, conciliación sin aviso y cierre de caja |
+| 29-dic-2026 | Corrección de CAJ-03, CAJ-05, CAJ-14, CAJ-15, CAJ-18 y CAJ-19 (importe en letras, cierre en pestaña propia, reporte del corte); e2e 10 y 24 cambian de pestaña; no corridos |
 | 29-dic-2026 | Corrección de CAJ-04, CAJ-11 y CAJ-12 en Caja y Conciliación; e2e 10 y 24 ajustados al paso de confirmación; no corridos |
 | 29-dic-2026 | Primera corrección de código: Cuentas por Cobrar (reportes reales, textos veraces, selectores, filtros). tsc y build correctos; prueba nueva de 10 casos pasa; e2e no corridos |
 

@@ -37,7 +37,7 @@ Estado: **cotejada** (captura contrastada con el código), **pendiente** (sin ca
 | Cuentas por Cobrar (lista, seguimiento, reportes y diálogos) | cotejada | Cobranza | CXC-01 a CXC-15 |
 | Caja y Conciliación (5 pestañas y cierre de caja) | cotejada | Caja y banco | CAJ-01 a CAJ-19 |
 | Excepciones bancarias (bandeja, resolver, devoluciones) | cotejada | Caja y banco | EXC-01 a EXC-11 |
-| Reportes Financieros (6 pestañas y exportación) | cotejada con el código y corregida; falta confirmar con capturas | Reportes | REP-01 a REP-12 |
+| Reportes Financieros (6 pestañas y exportación) | cotejada con código y una captura (Resumen); corregida; faltan capturas de Ingresos y exportación | Reportes | REP-01 a REP-13 |
 | Catálogo Productos | pendiente | Catálogo y precios | |
 | Asignación de Precios | pendiente | Catálogo y precios | |
 | Becas y Descuentos | pendiente | Catálogo y precios | |
@@ -228,7 +228,8 @@ Prioridad alta: EXC-01 (un fallo se muestra como "todo conciliado"), EXC-02 (un 
 - EXC-05: al resolver se refrescan todos los tableros, las cifras de Caja y la insignia del menú (se quitó el campus 48 fijo).
 - EXC-06: el selector de cargos tiene buscador por alumno o concepto, ordena del importe más cercano al más lejano, marca "coincide con el importe", muestra 50 a la vez e indica la tolerancia de 1 peso.
 - EXC-07: la lista se agrupa por origen (pagos bancarios, Stripe, saldos a favor, devoluciones) con su conteo; el KPI de monto es solo de pagos bancarios sin retiros; el buscador alcanza todos los orígenes; "Días promedio sin conciliar" conserva su texto (lo usa el e2e 40) y aclara que es solo de pagos bancarios.
-- EXC-11: fechas legibles, CLABE enmascarada (últimos 4), "Nota (opcional)", y "Descartar este movimiento" con aviso de que no se registra como pago. Los motivos de descarte no cambian hasta P-27.
+- EXC-11: fechas legibles (salvo la tarjeta de Stripe, ver abajo), CLABE enmascarada (últimos 4), "Nota (opcional)", y "Descartar este movimiento" con aviso de que no se registra como pago. Los motivos de descarte no cambian hasta P-27.
+- EXC-11, tarjeta de Stripe: la fecha "Fecha local" se queda en formato AAAA-MM-DD porque el e2e `33-stripe-review.spec.ts` (línea 43) la espera así; cambiarla exige modificar esa aserción y se deja para que Karla lo decida.
 - Pendientes: EXC-03 y EXC-10 (P-27), EXC-04 (matriz de permisos), EXC-08, EXC-09 en el panel y las tarjetas.
 
 **Lo real de la pantalla (se conserva):** resolución con bloqueo de fila y auditoría, validación del importe antes de aplicar, tarjetas de Stripe con doble confirmación y justificación, devoluciones con segunda confirmación y código de autenticación, y saldos a favor que se asignan o aplican con un clic.
@@ -249,7 +250,10 @@ Cotejo hecho el 29-dic-2026 solo contra el código (`reportes-financieros.tsx` y
 | REP-09 | Exportar: el progreso es un temporizador falso (llega a 90% sin relación con el servidor); si el servidor responde con error el diálogo se queda abierto sin mensaje; el archivo solo trae el detalle de pagos exitosos (no el resumen, la cartera ni la conciliación) y corta en 5000 filas sin avisar; la interfaz no ofrece ciclo ni concepto aunque el servidor los soporta | E/D | `exportReport`, `reportes-financiero.ts:499-517` | E2 |
 | REP-10 | "Ingresos Totales" solo cuenta pagos ligados a un cargo (junta con `charges`) y por fecha de pago; no se sabe si cuadra con Caja, Dashboard y Cuentas por Cobrar [NO VERIFICADO con datos] | D | `reportes-financiero.ts:154-165` | I-01 |
 | REP-11 | Presentación: "Gráficos de Resumen" son listas con puntos de color (4 colores fijos por posición), sin gráfica; hay importaciones sin uso (Badge, DialogTrigger, `formatDate`, varios íconos) | V | encabezado del archivo | E2 |
+| REP-13 | En la captura la barra superior muestra Ciclo, Nivel y Período ("Este mes") encima de los filtros propios de la pantalla (Período, Mes, Año); los de arriba no hacen nada aquí, porque solo Dashboard, Configuración, Estudiantes y Familias leen esos valores. Es el mismo caso de ENC-01 | E | captura 29-dic, `header.tsx:24`, `use-academic-filter.tsx` | E2, ENC-01 |
 | REP-12 | Los botones de exportar se muestran a cualquier rol que vea la pantalla aunque el servidor pide el permiso de exportar (403 con mensaje que la pantalla no muestra) [NO VERIFICADO con la matriz de permisos] | S/E | `reportes-financiero.ts:455-459` | E2 |
+
+**Cotejo con la captura (29-dic-2026, versión anterior a las correcciones):** las cifras cuadran con lo que ya se sabía. 337 cuentas pendientes por $889.68 son exactamente 337 cargos de $2.64, y los 337 están vencidos, por eso "Cuentas por Cobrar" y "Monto Vencido" son idénticos. Ingresos Totales ($2.64, 1 pago en efectivo, concepto Mensualidades) confirma I-01: el importe de $2.64 viene del dato cargado, no de este reporte. La captura muestra las etiquetas "N/D vs mes anterior" sin rango y sin aviso de que la cartera es de hoy, que ya quedaron corregidas en el código (aún sin ver en pantalla). REP-13 es nuevo (corregido después, junto con ENC-01).
 
 **Corregido el 29-dic-2026 (sin commit):** REP-01, REP-02, REP-04, REP-05, REP-07, REP-08, REP-09, REP-11 y REP-12; de REP-03 solo las etiquetas.
 - REP-01: la pestaña Conciliación recibe del servidor los movimientos bancarios del período (conciliados, pendientes y descartados). Cambio en `reportes-financiero.ts`.
@@ -261,7 +265,8 @@ Cotejo hecho el 29-dic-2026 solo contra el código (`reportes-financieros.tsx` y
 - REP-08: el mes se deshabilita en el período anual y la pantalla indica el rango consultado (también en el diálogo de exportación).
 - REP-09: se quitó el progreso falso; un error del servidor se muestra y cierra el diálogo; si el archivo se corta en 5000 filas el aviso sale en el archivo (renglón "Aviso" de filtros) y en la pantalla.
 - REP-11 y REP-12: se quitaron importaciones sin uso y los botones de exportar solo se ven con el permiso de exportar.
-- Pruebas nuevas FIN-18 y FIN-19 en `rpt01-financiero.test.ts` (tendencia por período y conciliación); no corridas por falta de base de datos.
+- REP-13 y ENC-01 (29-dic-2026, sin commit): los selectores Ciclo, Nivel y Período del encabezado solo aparecen en el Dashboard (`/` y `/admin`), que es lo único que los lee; el buscador universal sigue en todas las pantallas salvo Estudiantes y Familias. Cambio en `header.tsx`.
+- Pruebas nuevas FIN-30 y FIN-31 en `rpt01-financiero.test.ts` (tendencia por período y conciliación); no corridas por falta de base de datos.
 - Preguntas nuevas: P-29 (tasa de cobranza), P-30 (pestañas Pagos y Morosidad, REP-06), P-31 (qué cuentan los ingresos, REP-10). Siguen abiertas.
 
 **Lo real de la pantalla (se conserva):** filtros validados en el servidor (400 si un filtro viene repetido o el concepto no es numérico), consulta por campus del usuario, exportación a Excel y PDF reales con encabezado de filtros y nombre del usuario.
@@ -291,7 +296,8 @@ Cotejo hecho el 29-dic-2026 solo contra el código (`reportes-financieros.tsx` y
 | Fecha | Qué se hizo |
 |---|---|
 | 23-dic-2026 | Inventario de las 40 vistas con seis lecturas en paralelo; 31 funciones repetidas |
-| 29-dic-2026 | Corrección de REP-01, 02, 04, 05, 07, 08, 09, 11 y 12 (servidor y pantalla); preguntas P-29 a P-31; pruebas FIN-18 y FIN-19 sin correr |
+| 29-dic-2026 | Corrección de REP-01, 02, 04, 05, 07, 08, 09, 11 y 12 (servidor y pantalla); preguntas P-29 a P-31; pruebas FIN-30 y FIN-31 |
+| 29-dic-2026 | CI en rojo desde el 29-dic (e2e CB-05): la vista previa del PDF bancario ya no decía "la base de datos no cambió"; se restauró la frase sin el texto técnico. Suite e2e completa (117 pasan, 20 omitidas) y unitarias (1700) corridas en PostgreSQL 18 desechable; la fecha de la tarjeta de Stripe se revirtió por el e2e 33 |
 | 29-dic-2026 | Cotejo de Reportes Financieros contra el código (REP-01 a REP-12); faltan capturas |
 | 28-dic-2026 | Retiro de 6 archivos sin uso; 7 decisiones de producto; documentos de preguntas y plan; cotejo de Dashboard, Estudiantes, Familias, Cargos y Pagos |
 | 28-dic-2026 | Se encontró que las cifras ya estaban unificadas desde el 7-dic; se corrigió la sección 5 del inventario |

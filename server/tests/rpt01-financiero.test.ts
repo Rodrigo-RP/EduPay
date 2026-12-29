@@ -441,7 +441,7 @@ describe("RPT-01 GET — filtros ciclo y concepto", () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 describe("RPT-01 GET — tendencia y conciliación del período (REP-01, REP-05)", () => {
 
-  it("FIN-18: con fechas, monthly_trend cubre solo ese período; sin pagos queda vacía", async () => {
+  it("FIN-30: con fechas, monthly_trend cubre solo ese período; sin pagos queda vacía", async () => {
     const actual = await get(`/api/reportes/financiero?${QCurrent}`, tokAdminCampus);
     expect(actual.status).toBe(200);
     // pA + pC + pD caen en enero de 2024; pB (diciembre de 2023) queda fuera del período
@@ -452,7 +452,7 @@ describe("RPT-01 GET — tendencia y conciliación del período (REP-01, REP-05)
     expect(vacio.body.monthly_trend).toEqual([]);
   });
 
-  it("FIN-19: reconciliation cuenta los movimientos bancarios del período por estado", async () => {
+  it("FIN-31: reconciliation cuenta los movimientos bancarios del período por estado", async () => {
     const ref = `FIN19-${Date.now()}`;
     const ids: number[] = [];
     try {
@@ -460,7 +460,7 @@ describe("RPT-01 GET — tendencia y conciliación del período (REP-01, REP-05)
         const r = await pool.query(
           `INSERT INTO bank_transactions
              (campus_id, tenant_id, fecha, descripcion, monto_centavos, tipo, referencia, estado_conciliacion)
-           VALUES ($1, $2, $3, 'TEST FIN-19', 1000, 'credito', $4, $5)
+           VALUES ($1, $2, $3, 'TEST FIN-31', 1000, 'credito', $4, $5)
            RETURNING id`,
           [campusId, tenantId, fecha, `${ref}-${n}`, estado],
         );

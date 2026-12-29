@@ -84,13 +84,13 @@ async function post(
 }
 
 /** Inserta una bank_transaction de prueba en el campus aislado. */
-async function insertTx(monto: number, ref: string): Promise<number> {
+async function insertTx(monto: number, ref: string, tipo: string = 'abono'): Promise<number> {
   const r = await pool.query(
     `INSERT INTO bank_transactions
        (campus_id, tenant_id, fecha, descripcion, monto_centavos, tipo, referencia, estado_conciliacion)
-     VALUES ($1,$2,${SCHOOL_TODAY_SQL},'TEST excepcion',$3,'abono',$4,'pendiente')
+     VALUES ($1,$2,${SCHOOL_TODAY_SQL},'TEST excepcion',$3,$5,$4,'pendiente')
      RETURNING id`,
-    [campusId, tenantId, monto, ref]
+    [campusId, tenantId, monto, ref, tipo]
   );
   return (r.rows[0] as any).id as number;
 }
@@ -361,6 +361,32 @@ describe("Excepciones de Conciliación — motor financiero", () => {
   });
 
   // ─── HAPPY PATH: DESCARTAR ────────────────────────────────────────────────
+
+  it("EXC-02 — movimiento de salida (débito): 'aplicar' → 422, la bank_tx y el cargo no cambian; 'descartar' sí se permite", async () => {
+    const txId = await insertTx(100000, `ref-debito-${Date.now()}`, "debito");
+    try {
+      const r = await post(
+        `/api/conciliacion/excepciones/${txId}/resolver`,
+        { accion: "aplicar", charge_id: chargeExactId },
+        token
+      );
+      expect(r.status).toBe(422);
+      expect(String(r.body.message)).toMatch(/salida del banco/i);
+      const bt = await pool.query("SELECT estado_conciliacion, payment_id FROM bank_transactions WHERE id=$1", [txId]);
+      expect((bt.rows[0] as any).estado_conciliacion).toBe("pendiente");
+      expect((bt.rows[0] as any).payment_id).toBeNull();
+      const ch = await pool.query("SELECT estado FROM charges WHERE id=$1", [chargeExactId]);
+      expect((ch.rows[0] as any).estado).toBe("pendiente");
+      const descartado = await post(
+        `/api/conciliacion/excepciones/${txId}/resolver`,
+        { accion: "descartar", motivo: "Retiro del banco" },
+        token
+      );
+      expect(descartado.status).toBe(200);
+    } finally {
+      await pool.query("DELETE FROM bank_transactions WHERE id=$1", [txId]).catch(() => {});
+    }
+  });
 
   it("'descartar' con motivo → 200 + bank_tx 'ignorado' en DB", async () => {
     const txId = await insertTx(77777, `ref-descartar-${Date.now()}`);

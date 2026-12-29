@@ -1883,7 +1883,7 @@ export function registerConciliacionRoutes(app: Express): void {
       // ── Bloquear la transacción bancaria (FOR UPDATE) y verificar que sigue pendiente
       const txLock = await client.query(
         `SELECT id, monto_centavos, referencia, campus_id, estado_conciliacion,
-                clabe_ordenante, nombre_ordenante
+                clabe_ordenante, nombre_ordenante, tipo
          FROM bank_transactions WHERE id = $1 AND campus_id = $2 FOR UPDATE`,
         [txId, campusId]
       );
@@ -1898,6 +1898,11 @@ export function registerConciliacionRoutes(app: Express): void {
       }
 
       if (accion === 'aplicar') {
+        // Un movimiento de salida (retiro, comisión, devolución del banco) no es un pago de un cargo.
+        if (tx.tipo === 'debito') {
+          await client.query('ROLLBACK');
+          return res.status(422).json({ message: "Un movimiento de salida del banco (débito) no se puede aplicar como pago de un cargo. Descártalo con su motivo si no corresponde cobrarlo." });
+        }
         // ── Bloquear el cargo y verificar que está pendiente
         const chargeLock = await client.query(
           `SELECT c.id,

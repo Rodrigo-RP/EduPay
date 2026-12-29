@@ -22,6 +22,8 @@ export default function Header() {
 
   // En Alumnos y Familias los filtros viven dentro de la página; no duplicar en el header
   const hidePageFilters = location === "/estudiantes" || location === "/familias";
+  // Ciclo, Nivel y Período solo los lee el Dashboard; en el resto de las pantallas no hacen nada o chocan con sus filtros propios
+  const mostrarFiltrosAcademicos = location === "/" || location === "/admin";
 
   const ciclosEscolares = generateCiclosList();
 
@@ -37,8 +39,8 @@ export default function Header() {
     <header className="bg-white border-b border-slate-200 h-16 flex-shrink-0">
       <div className="px-6 py-3 flex items-center justify-end h-full">
         <div className="flex items-center gap-4">
-          {/* Ciclo, Nivel, Período y buscador se ocultan en páginas que tienen su propio panel de filtros */}
-          {!hidePageFilters && <>
+          {/* Ciclo, Nivel y Período solo aparecen donde tienen efecto (Dashboard) */}
+          {mostrarFiltrosAcademicos && <>
             {/* Selector de Ciclo Escolar */}
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-slate-500" />
@@ -93,9 +95,10 @@ export default function Header() {
               </Select>
             </div>
 
-            {/* Buscador universal */}
-            <GlobalSearch />
           </>}
+
+          {/* Buscador universal: se oculta en páginas que tienen su propio buscador */}
+          {!hidePageFilters && <GlobalSearch />}
 
           {/* Botón del Asistente EduPay */}
           <BackToDashboardButton allowFetch />

@@ -1337,7 +1337,7 @@ export default function CajaConciliacion() {
           {!final && (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <p className="text-sm text-slate-600">
-                La vista previa no guardó nada: los movimientos solo se registran al confirmar la importación.
+                La vista previa no guardó nada: la base de datos no cambió. Los movimientos solo se registran al confirmar la importación.
               </p>
               <Button
                 className="bg-blue-600 hover:bg-blue-700"

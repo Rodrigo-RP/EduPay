@@ -14,7 +14,12 @@ import { SCHOOL_TODAY_SQL, schoolDate } from "@shared/school-date";
  *   fecha_desde  — p.fecha_pago >=  (pagos) / c.fecha_emision >= (cargos)
  *   fecha_hasta  — p.fecha_pago <=  (pagos) / c.fecha_emision <= (cargos)
  *   concepto     — concept_id en charges (entero)
- *   meses        — ventana de tendencia mensual, default 12, máx 36
+ *   meses        — ventana de tendencia mensual, default 12, máx 36; solo se usa
+ *                  cuando no hay fecha_desde ni fecha_hasta (con fechas, la
+ *                  tendencia cubre ese período)
+ *
+ * reconciliation: movimientos bancarios del campus con fecha dentro de
+ *   fecha_desde / fecha_hasta, por estado de conciliación.
  *
  * income_growth / payment_growth:
  *   - Si se especifica fecha_desde + fecha_hasta: compara el período anterior
@@ -38,6 +43,8 @@ import {
 } from "../lib/report-exporter";
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
+
+const LIMITE_FILAS_EXPORTACION = 5000;
 
 /**
  * Construye un array de cláusulas SQL y valores de binding partiendo de
@@ -385,21 +392,55 @@ export function registerReportesFinancieroRoutes(app: Express): void {
       const trendParams = [...trendBase, ...trendV];
       const trendWhere  = trendC.length > 0 ? " AND " + trendC.join(" AND ") : "";
 
-      const trendRows = await pool.query(
+      // Con fechas, la tendencia cubre el período pedido; sin ellas, los últimos `meses` meses.
+      const usaRango = !!(fecha_desde || fecha_hasta);
+      const trendRows = usaRango
+        ? await pool.query(
+            `SELECT
+               TO_CHAR(DATE_TRUNC('month', p.fecha_pago), 'YYYY-MM') AS mes,
+               COALESCE(SUM(p.monto_centavos), 0)::bigint            AS monto_centavos,
+               COUNT(p.id)::int                                      AS num_pagos
+             FROM payments  p
+             JOIN charges   c ON c.id = p.charge_id
+             JOIN students  s ON s.id = c.student_id
+             WHERE s.campus_id = $1
+               AND p.estado = 'exitoso'
+               ${incomeWhere}
+             GROUP BY mes
+             ORDER BY mes`,
+            incomeParams,
+          )
+        : await pool.query(
+            `SELECT
+               TO_CHAR(DATE_TRUNC('month', p.fecha_pago), 'YYYY-MM') AS mes,
+               COALESCE(SUM(p.monto_centavos), 0)::bigint            AS monto_centavos,
+               COUNT(p.id)::int                                      AS num_pagos
+             FROM payments  p
+             JOIN charges   c ON c.id = p.charge_id
+             JOIN students  s ON s.id = c.student_id
+             WHERE s.campus_id = $1
+               AND p.estado = 'exitoso'
+               AND p.fecha_pago >= NOW() - ($2::int || ' months')::interval
+               ${trendWhere}
+             GROUP BY mes
+             ORDER BY mes`,
+            trendParams,
+          );
+
+      // ── Conciliación bancaria del período (movimientos por su fecha) ───────
+      const bankParams: (string | number)[] = [campusId];
+      const bankClauses: string[] = [];
+      if (fecha_desde) { bankParams.push(fecha_desde); bankClauses.push(`fecha >= $${bankParams.length}`); }
+      if (fecha_hasta) { bankParams.push(fecha_hasta); bankClauses.push(`fecha <= $${bankParams.length}`); }
+      const bankRows = await pool.query(
         `SELECT
-           TO_CHAR(DATE_TRUNC('month', p.fecha_pago), 'YYYY-MM') AS mes,
-           COALESCE(SUM(p.monto_centavos), 0)::bigint            AS monto_centavos,
-           COUNT(p.id)::int                                      AS num_pagos
-         FROM payments  p
-         JOIN charges   c ON c.id = p.charge_id
-         JOIN students  s ON s.id = c.student_id
-         WHERE s.campus_id = $1
-           AND p.estado = 'exitoso'
-           AND p.fecha_pago >= NOW() - ($2::int || ' months')::interval
-           ${trendWhere}
-         GROUP BY mes
-         ORDER BY mes`,
-        trendParams,
+           COUNT(*) FILTER (WHERE estado_conciliacion = 'conciliado')::int AS conciliated,
+           COUNT(*) FILTER (WHERE estado_conciliacion = 'pendiente')::int  AS pending,
+           COUNT(*) FILTER (WHERE estado_conciliacion = 'ignorado')::int   AS ignored
+         FROM bank_transactions
+         WHERE campus_id = $1
+           ${bankClauses.length ? " AND " + bankClauses.join(" AND ") : ""}`,
+        bankParams,
       );
 
       res.json({
@@ -431,6 +472,11 @@ export function registerReportesFinancieroRoutes(app: Express): void {
           monto_centavos: Number(r.monto_centavos ?? 0),
           num_pagos:      Number(r.num_pagos      ?? 0),
         })),
+        reconciliation: {
+          conciliated: Number(bankRows.rows[0]?.conciliated ?? 0),
+          pending:     Number(bankRows.rows[0]?.pending     ?? 0),
+          ignored:     Number(bankRows.rows[0]?.ignored     ?? 0),
+        },
         filters: {
           ciclo:       ciclo        || null,
           fecha_desde: fecha_desde  || null,
@@ -512,9 +558,12 @@ export function registerReportesFinancieroRoutes(app: Express): void {
              AND p.estado = 'exitoso'
              ${where}
            ORDER BY p.fecha_pago DESC
-           LIMIT 5000`,
+           LIMIT ${LIMITE_FILAS_EXPORTACION + 1}`,
           params,
         );
+        // Se pide una fila de más solo para saber si el archivo quedó cortado.
+        const truncado = rows.length > LIMITE_FILAS_EXPORTACION;
+        if (truncado) rows.length = LIMITE_FILAS_EXPORTACION;
 
         // Filtros legibles para el encabezado del reporte
         const appliedFilters: Record<string, string> = {};
@@ -522,6 +571,7 @@ export function registerReportesFinancieroRoutes(app: Express): void {
         if (fecha_desde)  appliedFilters["Desde"]   = fecha_desde;
         if (fecha_hasta)  appliedFilters["Hasta"]   = fecha_hasta;
         if (conceptoStr)  appliedFilters["Concepto"] = conceptoStr;
+        if (truncado)     appliedFilters["Aviso"]    = `Solo las primeras ${LIMITE_FILAS_EXPORTACION} filas; acota el período`;
 
         const subtitle = ciclo
           ? `Ciclo ${ciclo}`
@@ -556,6 +606,7 @@ export function registerReportesFinancieroRoutes(app: Express): void {
 
         const buffer = await exportReport(exportReq);
         res.setHeader("Content-Type", contentTypeFor(formato as "excel" | "pdf"));
+        if (truncado) res.setHeader("X-Reporte-Truncado", "1");
         res.setHeader(
           "Content-Disposition",
           `attachment; filename="${filenameFor("reporte_financiero", formato as "excel" | "pdf")}"`,

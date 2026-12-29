@@ -1,36 +1,42 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/use-auth";
 import { createAuthenticatedRequest } from "@/lib/authUtils";
-import { 
-  FileText, 
-  Download, 
-  Calendar, 
-  TrendingUp, 
-  DollarSign, 
-  Users, 
-  PieChart, 
-  BarChart3,
+import { hasPermission, MODULES, ACTIONS, type UserRole } from "@shared/permissions";
+import { fechaCorta } from "@shared/cobranza-reportes";
+import {
+  DollarSign,
   FileSpreadsheet,
   FileImage,
-  Printer,
   Filter,
   RefreshCw,
-  Eye,
-  Calculator,
-  Target,
   AlertCircle,
   CheckCircle,
   Clock
 } from "lucide-react";
+
+/** El servidor responde { message } en JSON; si no, se usa el texto de respaldo. */
+async function mensajeDeRespuesta(response: Response, respaldo: string): Promise<string> {
+  try {
+    const cuerpo = await response.json();
+    return typeof cuerpo?.message === "string" && cuerpo.message ? cuerpo.message : respaldo;
+  } catch {
+    return respaldo;
+  }
+}
+
+const PERIODO_ANTERIOR: Record<string, string> = {
+  mensual: "mes anterior",
+  trimestral: "trimestre anterior",
+  semestral: "semestre anterior",
+  anual: "año anterior",
+};
 
 export default function ReportesFinancieros() {
   const [selectedPeriod, setSelectedPeriod] = useState("mensual");
@@ -38,11 +44,15 @@ export default function ReportesFinancieros() {
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [reportData, setReportData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
-  const [exportProgress, setExportProgress] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState("resumen");
   const [showExportModal, setShowExportModal] = useState(false);
+  const [exportDone, setExportDone] = useState(false);
   const [exportType, setExportType] = useState<'excel' | 'pdf'>('excel');
   const { toast } = useToast();
+  const { user } = useAuth();
+  const puedeExportar = hasPermission((user?.role ?? "") as UserRole, MODULES.REPORTS, ACTIONS.EXPORT);
+  const peticionActual = useRef(0);
 
   // Calcula fecha_desde / fecha_hasta según período y mes/año seleccionados
   const getDateRange = () => {
@@ -75,25 +85,32 @@ export default function ReportesFinancieros() {
       }
     }
   };
+  const rango = getDateRange();
+  const textoRango = `Del ${fechaCorta(rango.fecha_desde)} al ${fechaCorta(rango.fecha_hasta)}`;
 
-  // Cargar datos del reporte
+  // Cargar datos del reporte. Una respuesta tardía de un filtro anterior no pisa a la más reciente.
   const loadReportData = async () => {
+    const numero = ++peticionActual.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const { fecha_desde, fecha_hasta } = getDateRange();
       const response = await createAuthenticatedRequest(
         `/api/reportes/financiero?fecha_desde=${fecha_desde}&fecha_hasta=${fecha_hasta}`
       );
+      if (!response.ok) {
+        throw new Error(await mensajeDeRespuesta(response, "No se pudieron cargar los datos del reporte"));
+      }
       const data = await response.json();
+      if (numero !== peticionActual.current) return;
       setReportData(data);
     } catch (error: any) {
-      toast({
-        title: "Error",
-        description: "No se pudieron cargar los datos del reporte",
-        variant: "destructive",
-      });
+      if (numero !== peticionActual.current) return;
+      // Sin datos nuevos no se dejan cifras de otro período a la vista.
+      setReportData(null);
+      setLoadError(error?.message || "No se pudieron cargar los datos del reporte");
     } finally {
-      setLoading(false);
+      if (numero === peticionActual.current) setLoading(false);
     }
   };
 
@@ -104,17 +121,10 @@ export default function ReportesFinancieros() {
   // Exportar reporte
   const exportReport = async (type: 'excel' | 'pdf') => {
     setExportType(type);
+    setExportDone(false);
     setShowExportModal(true);
-    setExportProgress(0);
 
     try {
-      const progressInterval = setInterval(() => {
-        setExportProgress(prev => {
-          if (prev >= 90) { clearInterval(progressInterval); return 90; }
-          return prev + 10;
-        });
-      }, 200);
-
       const { fecha_desde, fecha_hasta } = getDateRange();
       const response = await createAuthenticatedRequest(`/api/reportes/financiero/exportar`, {
         method: 'POST',
@@ -122,36 +132,37 @@ export default function ReportesFinancieros() {
         body: JSON.stringify({ formato: type, fecha_desde, fecha_hasta }),
       });
 
-      if (response.ok) {
-        clearInterval(progressInterval);
-        setExportProgress(100);
-
-        // Excel y PDF se descargan como blob binario (el nuevo API devuelve binario real)
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `reporte_financiero_${fecha_desde}_${fecha_hasta}.${type === 'excel' ? 'xlsx' : 'pdf'}`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
-
-        toast({
-          title: "Reporte exportado",
-          description: `El reporte ${type === 'excel' ? 'Excel' : 'PDF'} ha sido descargado exitosamente`,
-        });
-
-        setTimeout(() => { setShowExportModal(false); setExportProgress(0); }, 1000);
+      if (!response.ok) {
+        throw new Error(await mensajeDeRespuesta(response, "No se pudo exportar el reporte"));
       }
+
+      const truncado = response.headers.get('X-Reporte-Truncado') === '1';
+      // Excel y PDF se descargan como blob binario (el API devuelve binario real)
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `reporte_financiero_${fecha_desde}_${fecha_hasta}.${type === 'excel' ? 'xlsx' : 'pdf'}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+
+      setExportDone(true);
+      toast({
+        title: "Reporte exportado",
+        description: truncado
+          ? `El archivo ${type === 'excel' ? 'Excel' : 'PDF'} trae solo las primeras 5,000 filas: acota el período para ver el resto.`
+          : `El archivo ${type === 'excel' ? 'Excel' : 'PDF'} se descargó correctamente`,
+      });
+      setTimeout(() => setShowExportModal(false), 1000);
     } catch (error: any) {
       toast({
         title: "Error de exportación",
-        description: "No se pudo exportar el reporte",
+        description: error?.message || "No se pudo exportar el reporte",
         variant: "destructive",
       });
       setShowExportModal(false);
-      setExportProgress(0);
     }
   };
 
@@ -162,14 +173,6 @@ export default function ReportesFinancieros() {
     }).format(amount / 100);
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('es-MX', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
-  };
-
   const getMonthName = (month: number) => {
     const months = [
       'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -177,21 +180,6 @@ export default function ReportesFinancieros() {
     ];
     return months[month - 1];
   };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 p-6">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex items-center justify-center h-64">
-            <div className="text-center">
-              <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-4 text-blue-600" />
-              <p className="text-gray-600">Cargando datos del reporte...</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-gray-50 p-6">
@@ -203,7 +191,7 @@ export default function ReportesFinancieros() {
               <h1 className="text-3xl font-bold text-gray-900 mb-2">Reportes Financieros</h1>
               <p className="text-gray-600">Análisis completo de ingresos, pagos y estados financieros</p>
             </div>
-            <div className="flex gap-3">
+            {puedeExportar && <div className="flex gap-3">
               <Button
                 onClick={() => exportReport('excel')}
                 className="bg-green-600 hover:bg-green-700"
@@ -218,7 +206,7 @@ export default function ReportesFinancieros() {
                 <FileImage className="w-4 h-4 mr-2" />
                 Exportar PDF
               </Button>
-            </div>
+            </div>}
           </div>
         </div>
 
@@ -248,7 +236,7 @@ export default function ReportesFinancieros() {
               </div>
               <div>
                 <Label htmlFor="month">Mes</Label>
-                <Select value={selectedMonth.toString()} onValueChange={(value) => setSelectedMonth(parseInt(value))}>
+                <Select value={selectedMonth.toString()} onValueChange={(value) => setSelectedMonth(parseInt(value))} disabled={selectedPeriod === 'anual'}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -280,17 +268,40 @@ export default function ReportesFinancieros() {
                 </Select>
               </div>
               <div className="flex items-end">
-                <Button onClick={loadReportData} className="w-full">
-                  <RefreshCw className="w-4 h-4 mr-2" />
+                <Button onClick={loadReportData} className="w-full" disabled={loading}>
+                  <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
                   Actualizar
                 </Button>
               </div>
             </div>
+            <p className="mt-3 text-sm text-gray-600">
+              Período consultado: {textoRango}.
+              {selectedPeriod === 'trimestral' && " Se toma el trimestre que contiene el mes elegido."}
+              {selectedPeriod === 'semestral' && " Se toma el semestre que contiene el mes elegido."}
+              {selectedPeriod === 'anual' && " El mes no se usa en el período anual."}
+            </p>
           </CardContent>
         </Card>
 
-        {/* Contenido de Reportes */}
-        <Tabs defaultValue="resumen" className="w-full">
+        {loadError ? (
+          <Card role="alert">
+            <CardContent className="py-12 text-center">
+              <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-3" />
+              <p className="text-lg font-semibold text-gray-800">No se pudo cargar el reporte</p>
+              <p className="text-gray-600 mt-1">{loadError}</p>
+              <Button variant="outline" className="mt-4" onClick={loadReportData}>Reintentar</Button>
+            </CardContent>
+          </Card>
+        ) : (!reportData && loading) ? (
+          <div className="flex items-center justify-center h-48" role="status">
+            <div className="text-center">
+              <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-4 text-blue-600" />
+              <p className="text-gray-600">Cargando datos del reporte...</p>
+            </div>
+          </div>
+        ) : (
+        <div className={loading ? "opacity-60 transition-opacity" : "transition-opacity"} aria-busy={loading}>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="grid w-full grid-cols-6">
             <TabsTrigger value="resumen">Resumen</TabsTrigger>
             <TabsTrigger value="ingresos">Ingresos</TabsTrigger>
@@ -315,7 +326,7 @@ export default function ReportesFinancieros() {
                   <p className="text-xs text-gray-600 mt-1">
                     {reportData?.summary?.income_growth != null
                       ? `${reportData.summary.income_growth >= 0 ? '+' : ''}${reportData.summary.income_growth}%`
-                      : 'N/D'} vs mes anterior
+                      : 'N/D'} vs {PERIODO_ANTERIOR[selectedPeriod] ?? 'período anterior'}
                   </p>
                 </CardContent>
               </Card>
@@ -332,7 +343,7 @@ export default function ReportesFinancieros() {
                   <p className="text-xs text-gray-600 mt-1">
                     {reportData?.summary?.payment_growth != null
                       ? `${reportData.summary.payment_growth >= 0 ? '+' : ''}${reportData.summary.payment_growth}%`
-                      : 'N/D'} vs mes anterior
+                      : 'N/D'} vs {PERIODO_ANTERIOR[selectedPeriod] ?? 'período anterior'}
                   </p>
                 </CardContent>
               </Card>
@@ -347,7 +358,7 @@ export default function ReportesFinancieros() {
                     {reportData?.summary?.cuentas_por_cobrar ? formatCurrency(reportData.summary.cuentas_por_cobrar) : '$0.00'}
                   </div>
                   <p className="text-xs text-gray-600 mt-1">
-                    {reportData?.summary?.num_cuentas || 0} cuentas pendientes
+                    {reportData?.summary?.num_cuentas || 0} cuentas pendientes, al día de hoy
                   </p>
                 </CardContent>
               </Card>
@@ -362,7 +373,7 @@ export default function ReportesFinancieros() {
                     {reportData?.summary?.monto_vencido ? formatCurrency(reportData.summary.monto_vencido) : '$0.00'}
                   </div>
                   <p className="text-xs text-gray-600 mt-1">
-                    {reportData?.summary?.num_vencidos || 0} cargos vencidos
+                    {reportData?.summary?.num_vencidos || 0} cargos vencidos, al día de hoy
                   </p>
                 </CardContent>
               </Card>
@@ -427,7 +438,8 @@ export default function ReportesFinancieros() {
           <TabsContent value="ingresos" className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Tendencia de Ingresos por Mes</CardTitle>
+                <CardTitle>Ingresos por Mes</CardTitle>
+                <p className="text-sm text-gray-600">{textoRango}</p>
               </CardHeader>
               <CardContent>
                 <div className="overflow-x-auto">
@@ -507,7 +519,7 @@ export default function ReportesFinancieros() {
               </CardHeader>
               <CardContent>
                 <p className="text-gray-600 mb-4">
-                  Reporte completo de cuentas vencidas y análisis de riesgo de cobranza.
+                  Cuentas vencidas al día de hoy; no dependen del período elegido.
                 </p>
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -536,22 +548,26 @@ export default function ReportesFinancieros() {
               </CardHeader>
               <CardContent>
                 <p className="text-gray-600 mb-4">
-                  Estado de conciliación entre los pagos registrados y movimientos bancarios.
+                  Movimientos del estado de cuenta bancario con fecha dentro del período ({textoRango}).
                 </p>
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="bg-green-50 p-4 rounded-lg">
-                      <h4 className="font-medium text-green-900">Movimientos Conciliados</h4>
-                      <p className="text-2xl font-bold text-green-600">
-                        {reportData?.reconciliation?.conciliated || 0}
-                      </p>
-                    </div>
-                    <div className="bg-yellow-50 p-4 rounded-lg">
-                      <h4 className="font-medium text-yellow-900">Pendientes de Conciliar</h4>
-                      <p className="text-2xl font-bold text-yellow-600">
-                        {reportData?.reconciliation?.pending || 0}
-                      </p>
-                    </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="bg-green-50 p-4 rounded-lg">
+                    <h4 className="font-medium text-green-900">Movimientos Conciliados</h4>
+                    <p className="text-2xl font-bold text-green-600">
+                      {reportData?.reconciliation?.conciliated ?? 0}
+                    </p>
+                  </div>
+                  <div className="bg-yellow-50 p-4 rounded-lg">
+                    <h4 className="font-medium text-yellow-900">Pendientes de Conciliar</h4>
+                    <p className="text-2xl font-bold text-yellow-600">
+                      {reportData?.reconciliation?.pending ?? 0}
+                    </p>
+                  </div>
+                  <div className="bg-gray-50 p-4 rounded-lg">
+                    <h4 className="font-medium text-gray-900">Descartados</h4>
+                    <p className="text-2xl font-bold text-gray-600">
+                      {reportData?.reconciliation?.ignored ?? 0}
+                    </p>
                   </div>
                 </div>
               </CardContent>
@@ -561,32 +577,24 @@ export default function ReportesFinancieros() {
           <TabsContent value="analisis" className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Análisis Financiero Avanzado</CardTitle>
+                <CardTitle>Tasa de Cobranza</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-gray-600 mb-4">
-                  Análisis predictivo y recomendaciones para mejorar la gestión financiera.
-                </p>
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="bg-blue-50 p-4 rounded-lg">
-                      <h4 className="font-medium text-blue-900">Proyección Mensual</h4>
-                      <p className="text-2xl font-bold text-blue-600">
-                        {reportData?.summary?.total_income ? formatCurrency(reportData.summary.total_income) : '$0.00'}
-                      </p>
-                    </div>
-                    <div className="bg-purple-50 p-4 rounded-lg">
-                      <h4 className="font-medium text-purple-900">Tasa de Cobranza</h4>
-                      <p className="text-2xl font-bold text-purple-600">
-                        {reportData?.summary?.collection_rate || 0}%
-                      </p>
-                    </div>
-                  </div>
+                <div className="bg-purple-50 p-4 rounded-lg max-w-md">
+                  <h4 className="font-medium text-purple-900">Tasa de Cobranza</h4>
+                  <p className="text-2xl font-bold text-purple-600">
+                    {reportData?.summary?.collection_rate || 0}%
+                  </p>
                 </div>
+                <p className="text-sm text-gray-600 mt-4">
+                  Ingresos del período entre el total facturado de la escuela (monto base de todos los cargos no cancelados, sin becas ni recargos y sin filtro de fechas). Esta definición está por confirmar con el cliente.
+                </p>
               </CardContent>
             </Card>
           </TabsContent>
         </Tabs>
+        </div>
+        )}
 
         {/* Modal de Exportación */}
         <Dialog open={showExportModal} onOpenChange={setShowExportModal}>
@@ -605,22 +613,18 @@ export default function ReportesFinancieros() {
                   <p className="font-medium">
                     Exportando a {exportType === 'excel' ? 'Excel' : 'PDF'}
                   </p>
-                  <p className="text-sm text-gray-600">
-                    {getMonthName(selectedMonth)} {selectedYear}
-                  </p>
+                  <p className="text-sm text-gray-600">{textoRango}</p>
                 </div>
               </div>
-              <div className="space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span>Progreso</span>
-                  <span>{exportProgress}%</span>
-                </div>
-                <Progress value={exportProgress} className="w-full" />
-              </div>
-              {exportProgress === 100 && (
+              {exportDone ? (
                 <div className="flex items-center gap-2 text-green-600">
                   <CheckCircle className="w-4 h-4" />
                   <span className="text-sm">Exportación completada</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 text-gray-600" role="status">
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span className="text-sm">Generando el archivo…</span>
                 </div>
               )}
             </div>

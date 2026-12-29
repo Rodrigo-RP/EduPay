@@ -439,6 +439,49 @@ describe("RPT-01 GET — filtros ciclo y concepto", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
+describe("RPT-01 GET — tendencia y conciliación del período (REP-01, REP-05)", () => {
+
+  it("FIN-18: con fechas, monthly_trend cubre solo ese período; sin pagos queda vacía", async () => {
+    const actual = await get(`/api/reportes/financiero?${QCurrent}`, tokAdminCampus);
+    expect(actual.status).toBe(200);
+    // pA + pC + pD caen en enero de 2024; pB (diciembre de 2023) queda fuera del período
+    expect(actual.body.monthly_trend).toEqual([{ mes: "2024-01", monto_centavos: 330_000, num_pagos: 3 }]);
+
+    const vacio = await get(`/api/reportes/financiero?${QEmpty}`, tokAdminCampus);
+    expect(vacio.status).toBe(200);
+    expect(vacio.body.monthly_trend).toEqual([]);
+  });
+
+  it("FIN-19: reconciliation cuenta los movimientos bancarios del período por estado", async () => {
+    const ref = `FIN19-${Date.now()}`;
+    const ids: number[] = [];
+    try {
+      const alta = async (fecha: string, estado: string, n: number) => {
+        const r = await pool.query(
+          `INSERT INTO bank_transactions
+             (campus_id, tenant_id, fecha, descripcion, monto_centavos, tipo, referencia, estado_conciliacion)
+           VALUES ($1, $2, $3, 'TEST FIN-19', 1000, 'credito', $4, $5)
+           RETURNING id`,
+          [campusId, tenantId, fecha, `${ref}-${n}`, estado],
+        );
+        ids.push((r.rows[0] as any).id as number);
+      };
+      await alta("2024-01-10", "conciliado", 1);
+      await alta("2024-01-11", "conciliado", 2);
+      await alta("2024-01-12", "pendiente", 3);
+      await alta("2024-01-13", "ignorado", 4);
+      await alta("2024-03-01", "pendiente", 5); // fuera del período
+
+      const { status, body } = await get(`/api/reportes/financiero?${QCurrent}`, tokAdminCampus);
+      expect(status).toBe(200);
+      expect(body.reconciliation).toEqual({ conciliated: 2, pending: 1, ignored: 1 });
+    } finally {
+      for (const id of ids) await pool.query("DELETE FROM bank_transactions WHERE id = $1", [id]).catch(() => {});
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
 describe("RPT-01 POST /api/reportes/financiero/exportar", () => {
 
   it("FIN-15: sin token → 401", async () => {

@@ -37,7 +37,7 @@ Estado: **cotejada** (captura contrastada con el código), **pendiente** (sin ca
 | Cuentas por Cobrar (lista, seguimiento, reportes y diálogos) | cotejada | Cobranza | CXC-01 a CXC-15 |
 | Caja y Conciliación (5 pestañas y cierre de caja) | cotejada | Caja y banco | CAJ-01 a CAJ-19 |
 | Excepciones bancarias (bandeja, resolver, devoluciones) | cotejada | Caja y banco | EXC-01 a EXC-11 |
-| Reportes Financieros | pendiente | Reportes | |
+| Reportes Financieros (6 pestañas y exportación) | cotejada con el código y corregida; falta confirmar con capturas | Reportes | REP-01 a REP-12 |
 | Catálogo Productos | pendiente | Catálogo y precios | |
 | Asignación de Precios | pendiente | Catálogo y precios | |
 | Becas y Descuentos | pendiente | Catálogo y precios | |
@@ -222,7 +222,49 @@ Prioridad alta: EXC-01 (un fallo se muestra como "todo conciliado"), EXC-02 (un 
 | EXC-10 | Descartar no se puede revertir ni consultar desde la interfaz: el estado `ignorado` no aparece en ninguna lista [NO VERIFICADO fuera de esta pantalla] | E | `conciliacion.ts:2027-2035` | P-27 |
 | EXC-11 | Detalles: fechas crudas (`split("T")`, "Fecha local: ..."), CLABE completa visible, etiqueta "Nota (opcional)" con condición que da lo mismo, opción "Descartar (no escolar)" con motivos que no son "no escolar" | V | `:273, 304, 406`, `stripe-review-card.tsx:60` | E2 |
 
+**Corregido el 29-dic-2026 (sin commit):** EXC-01, EXC-02, EXC-05, EXC-06, EXC-07 y EXC-11; EXC-09 solo en la pantalla.
+- EXC-01: si la consulta falla se muestra el error con "Reintentar"; sin campus se avisa; el estado vacío "Sin excepciones pendientes" solo sale cuando la consulta respondió y no hay nada; una búsqueda sin resultados dice eso.
+- EXC-02: el servidor responde 422 al aplicar un movimiento de tipo débito a un cargo (se puede seguir descartando); la interfaz deshabilita "Aplicar" para retiros. Prueba nueva en `excepciones-conciliacion.test.ts` (no corrida: requiere base de datos). Los débitos pendientes siguen apareciendo como excepciones hasta que el cliente responda P-28.
+- EXC-05: al resolver se refrescan todos los tableros, las cifras de Caja y la insignia del menú (se quitó el campus 48 fijo).
+- EXC-06: el selector de cargos tiene buscador por alumno o concepto, ordena del importe más cercano al más lejano, marca "coincide con el importe", muestra 50 a la vez e indica la tolerancia de 1 peso.
+- EXC-07: la lista se agrupa por origen (pagos bancarios, Stripe, saldos a favor, devoluciones) con su conteo; el KPI de monto es solo de pagos bancarios sin retiros; el buscador alcanza todos los orígenes; "Días promedio sin conciliar" conserva su texto (lo usa el e2e 40) y aclara que es solo de pagos bancarios.
+- EXC-11: fechas legibles, CLABE enmascarada (últimos 4), "Nota (opcional)", y "Descartar este movimiento" con aviso de que no se registra como pago. Los motivos de descarte no cambian hasta P-27.
+- Pendientes: EXC-03 y EXC-10 (P-27), EXC-04 (matriz de permisos), EXC-08, EXC-09 en el panel y las tarjetas.
+
 **Lo real de la pantalla (se conserva):** resolución con bloqueo de fila y auditoría, validación del importe antes de aplicar, tarjetas de Stripe con doble confirmación y justificación, devoluciones con segunda confirmación y código de autenticación, y saldos a favor que se asignan o aplican con un clic.
+
+### Reportes Financieros
+Cotejo hecho el 29-dic-2026 solo contra el código (`reportes-financieros.tsx` y `reportes-financiero.ts`); faltan las capturas para confirmar lo que se ve. Prioridad alta: REP-01 (la pestaña Conciliación siempre muestra ceros), REP-02 (la "Proyección Mensual" es una copia de los ingresos) y REP-03 (la tasa de cobranza mezcla un período con todo el historial).
+
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| REP-01 | La pestaña "Conciliación" lee `reportData.reconciliation` y el servidor nunca envía ese campo: "Movimientos Conciliados" y "Pendientes de Conciliar" siempre dicen 0, aunque haya cientos | D | `reportes-financieros.tsx` pestaña conciliacion, `reportes-financiero.ts:405-441` | E2 |
+| REP-02 | "Análisis Financiero Avanzado" promete "análisis predictivo y recomendaciones", pero "Proyección Mensual" repite el total de ingresos del período y no hay recomendaciones | T | pestaña analisis | E2 |
+| REP-03 | "Tasa de Cobranza" = ingresos del período entre todo lo facturado de la escuela (suma del monto base de todos los cargos no cancelados, sin filtro de fechas, sin becas ni recargos). Un mes suelto da una tasa mínima y cambia según el filtro de ciclo; no es comparable con la cartera. "Cuentas por Cobrar" y "Monto Vencido" tampoco dependen del período y la pantalla no lo dice [NO VERIFICADO si los abonos parciales se descuentan] | D | `reportes-financiero.ts:152-225` | E2, I-02 |
+| REP-04 | Las tarjetas dicen siempre "vs mes anterior"; el servidor compara contra el período anterior de igual duración, así que en trimestral, semestral o anual la etiqueta es falsa | T | `reportes-financieros.tsx` resumen, `reportes-financiero.ts:227-272` | E2 |
+| REP-05 | "Tendencia de Ingresos por Mes" ignora el período elegido: el cliente no manda `meses` y el servidor devuelve los últimos 12 meses desde hoy; cambiar período, mes o año no cambia la pestaña Ingresos | D | `reportes-financiero.ts:379-403` | E2 |
+| REP-06 | Las pestañas "Pagos" y "Morosidad" repiten cuatro cifras del Resumen (conteos y monto vencido) sin detalle por alumno ni por antigüedad; Morosidad duplica a Antigüedad de Cartera y a Riesgo | M | pestañas pagos y morosidad | E1 |
+| REP-07 | Errores: si la consulta falla (403, 400 por superadmin sin campus, 500) la pantalla enseña `$0.00` y ceros como si no hubiera datos (solo sale un aviso que se pierde); no se revisa `response.ok`. Cada cambio de filtro reemplaza toda la página por un spinner y la pestaña vuelve a Resumen | E | `loadReportData`, `if (loading)` | E2 |
+| REP-08 | Filtros: el selector "Mes" se queda activo con período anual y no tiene efecto; trimestral y semestral se calculan en silencio a partir del mes; el año ofrece una ventana fija de hoy -2 a hoy +2; el diálogo de exportación dice "Mes Año" aunque el período sea anual | V | `getDateRange`, diálogo de exportación | E2 |
+| REP-09 | Exportar: el progreso es un temporizador falso (llega a 90% sin relación con el servidor); si el servidor responde con error el diálogo se queda abierto sin mensaje; el archivo solo trae el detalle de pagos exitosos (no el resumen, la cartera ni la conciliación) y corta en 5000 filas sin avisar; la interfaz no ofrece ciclo ni concepto aunque el servidor los soporta | E/D | `exportReport`, `reportes-financiero.ts:499-517` | E2 |
+| REP-10 | "Ingresos Totales" solo cuenta pagos ligados a un cargo (junta con `charges`) y por fecha de pago; no se sabe si cuadra con Caja, Dashboard y Cuentas por Cobrar [NO VERIFICADO con datos] | D | `reportes-financiero.ts:154-165` | I-01 |
+| REP-11 | Presentación: "Gráficos de Resumen" son listas con puntos de color (4 colores fijos por posición), sin gráfica; hay importaciones sin uso (Badge, DialogTrigger, `formatDate`, varios íconos) | V | encabezado del archivo | E2 |
+| REP-12 | Los botones de exportar se muestran a cualquier rol que vea la pantalla aunque el servidor pide el permiso de exportar (403 con mensaje que la pantalla no muestra) [NO VERIFICADO con la matriz de permisos] | S/E | `reportes-financiero.ts:455-459` | E2 |
+
+**Corregido el 29-dic-2026 (sin commit):** REP-01, REP-02, REP-04, REP-05, REP-07, REP-08, REP-09, REP-11 y REP-12; de REP-03 solo las etiquetas.
+- REP-01: la pestaña Conciliación recibe del servidor los movimientos bancarios del período (conciliados, pendientes y descartados). Cambio en `reportes-financiero.ts`.
+- REP-02: se quitó la "Proyección Mensual" y el texto de análisis predictivo; la pestaña queda con la tasa de cobranza y una nota de que su definición está por confirmar (P-29).
+- REP-03 (solo etiquetas): cuentas por cobrar y monto vencido dicen "al día de hoy"; la nota de la tasa explica su cálculo. La definición espera P-29.
+- REP-04: la comparación dice mes, trimestre, semestre o año anterior según el período.
+- REP-05: con fechas, la tendencia mensual cubre el período elegido (antes siempre los últimos 12 meses). Cambio en el servidor.
+- REP-07: si la consulta falla se muestra el mensaje del servidor con "Reintentar" y sin cifras; ya no se reemplaza la página por un spinner al cambiar filtros ni se pierde la pestaña activa; una respuesta tardía no pisa a la más reciente.
+- REP-08: el mes se deshabilita en el período anual y la pantalla indica el rango consultado (también en el diálogo de exportación).
+- REP-09: se quitó el progreso falso; un error del servidor se muestra y cierra el diálogo; si el archivo se corta en 5000 filas el aviso sale en el archivo (renglón "Aviso" de filtros) y en la pantalla.
+- REP-11 y REP-12: se quitaron importaciones sin uso y los botones de exportar solo se ven con el permiso de exportar.
+- Pruebas nuevas FIN-18 y FIN-19 en `rpt01-financiero.test.ts` (tendencia por período y conciliación); no corridas por falta de base de datos.
+- Preguntas nuevas: P-29 (tasa de cobranza), P-30 (pestañas Pagos y Morosidad, REP-06), P-31 (qué cuentan los ingresos, REP-10). Siguen abiertas.
+
+**Lo real de la pantalla (se conserva):** filtros validados en el servidor (400 si un filtro viene repetido o el concepto no es numérico), consulta por campus del usuario, exportación a Excel y PDF reales con encabezado de filtros y nombre del usuario.
 
 ## 5. Decisiones y reglas ya tomadas
 
@@ -249,10 +291,13 @@ Prioridad alta: EXC-01 (un fallo se muestra como "todo conciliado"), EXC-02 (un 
 | Fecha | Qué se hizo |
 |---|---|
 | 23-dic-2026 | Inventario de las 40 vistas con seis lecturas en paralelo; 31 funciones repetidas |
+| 29-dic-2026 | Corrección de REP-01, 02, 04, 05, 07, 08, 09, 11 y 12 (servidor y pantalla); preguntas P-29 a P-31; pruebas FIN-18 y FIN-19 sin correr |
+| 29-dic-2026 | Cotejo de Reportes Financieros contra el código (REP-01 a REP-12); faltan capturas |
 | 28-dic-2026 | Retiro de 6 archivos sin uso; 7 decisiones de producto; documentos de preguntas y plan; cotejo de Dashboard, Estudiantes, Familias, Cargos y Pagos |
 | 28-dic-2026 | Se encontró que las cifras ya estaban unificadas desde el 7-dic; se corrigió la sección 5 del inventario |
 | 29-dic-2026 | Cotejo de Cuentas por Cobrar (10 capturas): CXC-01 a CXC-15; hallazgos de prioridad alta en reportes con datos inventados y en promesas de pago |
 | 29-dic-2026 | Cotejo de Caja y Conciliación (6 capturas y código): CAJ-01 a CAJ-19; altas en excedente de efectivo, HTML del recibo, conciliación sin aviso y cierre de caja |
+| 29-dic-2026 | Corrección de EXC-01, 02, 05, 06, 07 y 11 (bandeja con error visible, bloqueo de débitos en el servidor, selector de cargos con búsqueda, lista por origen); prueba de débito agregada; e2e 08 y 40 no corridos |
 | 29-dic-2026 | Cotejo de Excepciones bancarias (2 capturas y código): EXC-01 a EXC-11; altas en errores mostrados como "todo conciliado", retiros aplicables como pago y pagos parciales que solo se descartan |
 | 29-dic-2026 | Corrección de CAJ-16 y CAJ-17 (ordenante en transferencia manual, lector de CSV con comillas y avisos); pruebas de `csv-bancario`; e2e no corridos |
 | 29-dic-2026 | Corrección de CAJ-03, CAJ-05, CAJ-14, CAJ-15, CAJ-18 y CAJ-19 (importe en letras, cierre en pestaña propia, reporte del corte); e2e 10 y 24 cambian de pestaña; no corridos |
@@ -261,4 +306,4 @@ Prioridad alta: EXC-01 (un fallo se muestra como "todo conciliado"), EXC-02 (un 
 
 ## 8. Siguiente paso
 
-Cotejar Reportes Financieros (siguiente en el menú) con el prefijo `REP-`. La familia Caja y banco (Pagos, Caja y Conciliación, Excepciones) ya está cotejada completa. Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.
+Confirmar Reportes Financieros con capturas (REP-01 a REP-12 salen solo del código), corregir lo autorizado y seguir con Catálogo Productos. La familia Caja y banco (Pagos, Caja y Conciliación, Excepciones) ya está cotejada completa. Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.

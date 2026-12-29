@@ -6,7 +6,7 @@
  *  - Metadata fiscal SAT: clave_sat + unidad_medida (para CFDI)
  *  - Toggle activo/inactivo
  *
- * Backend: /api/products  (CRUD completo, guard MODULES.CONCEPTS)
+ * Backend: /api/products  (CRUD completo, guard MODULES.PRODUCTS)
  */
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -20,7 +20,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { Package, Plus, Edit, Trash2, DollarSign, ShoppingCart, AlertTriangle, Loader2 } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { apiRequest } from "@/lib/queryClient";
+import { hasPermission, MODULES, ACTIONS, type UserRole } from "@shared/permissions";
+import { Package, Plus, Edit, Trash2, Tags, ShoppingCart, AlertTriangle, Loader2, XCircle } from "lucide-react";
 
 // ── tipos ────────────────────────────────────────────────────────────────────
 interface Product {
@@ -39,17 +42,32 @@ interface Product {
   precio_bachillerato: number;
 }
 
-// ── helpers de fetch ─────────────────────────────────────────────────────────
-function authHeaders() {
-  const token = localStorage.getItem("auth_token");
-  return { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+// ── helpers ──────────────────────────────────────────────────────────────────
+/** apiRequest lanza "estado: cuerpo"; el cuerpo del servidor suele ser { message }. */
+function mensajeError(error: unknown, respaldo: string): string {
+  const raw = error instanceof Error ? error.message : "";
+  const cuerpo = raw.includes(": ") ? raw.slice(raw.indexOf(": ") + 2) : raw;
+  try {
+    const json = JSON.parse(cuerpo);
+    if (typeof json?.message === "string" && json.message) return json.message;
+  } catch { /* no era JSON */ }
+  return cuerpo || respaldo;
 }
 
-async function fetchProducts(): Promise<Product[]> {
-  const r = await fetch("/api/products", { headers: authHeaders() });
-  if (!r.ok) throw new Error("No se pudo cargar el catálogo");
-  return r.json();
-}
+const formatoMoneda = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+const pesos = (centavos: number) => formatoMoneda.format((Number(centavos) || 0) / 100);
+
+const CATEGORIAS: { valor: string; etiqueta: string }[] = [
+  { valor: "COLEGIATURAS", etiqueta: "Colegiaturas" },
+  { valor: "INSCRIPCIONES", etiqueta: "Inscripciones" },
+  { valor: "REINSCRIPCIONES", etiqueta: "Reinscripciones" },
+  { valor: "SEGURO_ESCOLAR", etiqueta: "Seguro Escolar" },
+  { valor: "LIBROS", etiqueta: "Libros" },
+  { valor: "OTROS", etiqueta: "Otros" },
+];
+const NIVELES = ["KINDER", "PRIMARIA", "SECUNDARIA", "BACHILLERATO"] as const;
+const sinPrecioEnAlgunNivel = (p: Product) =>
+  !(Number(p.precio_kinder) > 0 && Number(p.precio_primaria) > 0 && Number(p.precio_secundaria) > 0 && Number(p.precio_bachillerato) > 0);
 
 // ── componente ───────────────────────────────────────────────────────────────
 export default function CatalogoProductos() {
@@ -63,52 +81,41 @@ export default function CatalogoProductos() {
   const [productToDelete, setProductToDelete]   = useState<Product | null>(null);
   const [selectedNivel, setSelectedNivel]       = useState("TODOS");
 
+  const { user } = useAuth();
+  const puedeConfigurar = hasPermission((user?.role ?? "") as UserRole, MODULES.PRODUCTS, ACTIONS.CONFIGURE);
+  // El servidor consulta por el campus de la sesión: sin campus no hay catálogo que mostrar.
+  const sinCampus = !!user && !user.campus_id;
+
   // ── queries / mutations ──────────────────────────────────────────────────
-  const { data: productos = [], isLoading } = useQuery<Product[]>({
-    queryKey: ["products"],
-    queryFn: fetchProducts,
+  // Misma llave que usan Cargos y Asignación de Precios: al guardar aquí, esas listas también se refrescan.
+  const { data: productos = [], isLoading, isError, error, refetch } = useQuery<Product[]>({
+    queryKey: ["/api/products"],
+    enabled: !!user && !!user.campus_id,
+    queryFn: async () => (await apiRequest("/api/products")).json(),
   });
+  const refrescarCatalogo = () => queryClient.invalidateQueries({ queryKey: ["/api/products"] });
 
   const createMutation = useMutation({
-    mutationFn: async (body: object) => {
-      const r = await fetch("/api/products", { method: "POST", headers: authHeaders(), body: JSON.stringify(body) });
-      if (!r.ok) {
-        const err = await r.json().catch(() => ({}));
-        throw new Error((err as any).message || "Error al crear producto");
-      }
-      return r.json();
-    },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["products"] }); },
+    mutationFn: async (body: object) =>
+      (await apiRequest("/api/products", { method: "POST", body: JSON.stringify(body) })).json(),
+    onSuccess: refrescarCatalogo,
   });
 
   const updateMutation = useMutation({
-    mutationFn: async ({ id, body }: { id: number; body: object }) => {
-      const r = await fetch(`/api/products/${id}`, { method: "PUT", headers: authHeaders(), body: JSON.stringify(body) });
-      if (!r.ok) {
-        const err = await r.json().catch(() => ({}));
-        throw new Error((err as any).message || "Error al actualizar producto");
-      }
-      return r.json();
-    },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["products"] }); },
+    mutationFn: async ({ id, body }: { id: number; body: object }) =>
+      (await apiRequest(`/api/products/${id}`, { method: "PUT", body: JSON.stringify(body) })).json(),
+    onSuccess: refrescarCatalogo,
   });
 
   const toggleMutation = useMutation({
-    mutationFn: async ({ id, activo }: { id: number; activo: boolean }) => {
-      const r = await fetch(`/api/products/${id}`, { method: "PATCH", headers: authHeaders(), body: JSON.stringify({ activo }) });
-      if (!r.ok) throw new Error("Error al cambiar estado");
-      return r.json();
-    },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["products"] }); },
+    mutationFn: async ({ id, activo }: { id: number; activo: boolean }) =>
+      (await apiRequest(`/api/products/${id}`, { method: "PATCH", body: JSON.stringify({ activo }) })).json(),
+    onSuccess: refrescarCatalogo,
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async (id: number) => {
-      const r = await fetch(`/api/products/${id}`, { method: "DELETE", headers: authHeaders() });
-      if (!r.ok) throw new Error("Error al eliminar producto");
-      return r.json();
-    },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["products"] }); },
+    mutationFn: async (id: number) => (await apiRequest(`/api/products/${id}`, { method: "DELETE" })).json(),
+    onSuccess: refrescarCatalogo,
   });
 
   // ── handlers ─────────────────────────────────────────────────────────────
@@ -120,7 +127,7 @@ export default function CatalogoProductos() {
         description: `${product.nombre} ha sido ${product.activo ? "deshabilitado" : "habilitado"} correctamente.`,
       });
     } catch (e: any) {
-      toast({ title: "Error", description: e.message, variant: "destructive" });
+      toast({ title: "Error", description: mensajeError(e, "No se pudo cambiar el estado del producto"), variant: "destructive" });
     }
   };
 
@@ -138,10 +145,7 @@ export default function CatalogoProductos() {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
 
-    const precioKinder       = parseFloat((document.getElementById("precio-kinder")       as HTMLInputElement)?.value || "0") * 100;
-    const precioPrimaria     = parseFloat((document.getElementById("precio-primaria")     as HTMLInputElement)?.value || "0") * 100;
-    const precioSecundaria   = parseFloat((document.getElementById("precio-secundaria")   as HTMLInputElement)?.value || "0") * 100;
-    const precioBachillerato = parseFloat((document.getElementById("precio-bachillerato") as HTMLInputElement)?.value || "0") * 100;
+    const aCentavos = (campo: string) => Math.round(parseFloat((formData.get(campo) as string) || "0") * 100);
 
     const payload = {
       codigo:              formData.get("codigo")        as string,
@@ -151,10 +155,10 @@ export default function CatalogoProductos() {
       unidad_medida:       formData.get("unidad_medida") as string,
       clave_sat:           formData.get("clave_sat")     as string,
       activo:              formData.get("activo") === "on",
-      precio_kinder:       Math.round(precioKinder),
-      precio_primaria:     Math.round(precioPrimaria),
-      precio_secundaria:   Math.round(precioSecundaria),
-      precio_bachillerato: Math.round(precioBachillerato),
+      precio_kinder:       aCentavos("precio_kinder"),
+      precio_primaria:     aCentavos("precio_primaria"),
+      precio_secundaria:   aCentavos("precio_secundaria"),
+      precio_bachillerato: aCentavos("precio_bachillerato"),
     };
 
     try {
@@ -167,7 +171,7 @@ export default function CatalogoProductos() {
       }
       handleCloseModal();
     } catch (e: any) {
-      toast({ title: "Error", description: e.message, variant: "destructive" });
+      toast({ title: "Error", description: mensajeError(e, "No se pudo guardar el producto"), variant: "destructive" });
     }
   };
 
@@ -184,7 +188,7 @@ export default function CatalogoProductos() {
       setShowDeleteModal(false);
       setProductToDelete(null);
     } catch (e: any) {
-      toast({ title: "Error al eliminar", description: e.message, variant: "destructive" });
+      toast({ title: "Error al eliminar", description: mensajeError(e, "No se pudo eliminar el producto"), variant: "destructive" });
     }
   };
 
@@ -196,9 +200,13 @@ export default function CatalogoProductos() {
   const estadisticas = {
     totalProductos:   productos.length,
     productosActivos: productos.filter(p => p.activo).length,
-    colegiaturas:     productos.filter(p => p.categoria === "COLEGIATURAS").length,
-    reinscripciones:  productos.filter(p => p.categoria === "REINSCRIPCIONES").length,
+    sinPrecio:        productos.filter(sinPrecioEnAlgunNivel).length,
+    porCategoria:     CATEGORIAS
+      .map(c => ({ ...c, n: productos.filter(p => p.categoria === c.valor).length }))
+      .filter(c => c.n > 0),
   };
+  const sinDatos = sinCampus || isError;
+  const kpi = (valor: number) => (sinDatos ? "—" : valor);
 
   const getCategoryBadge = (categoria: string) => {
     const colors: Record<string, string> = {
@@ -236,63 +244,77 @@ export default function CatalogoProductos() {
             <h1 className="text-3xl font-bold text-slate-900">Catálogo de Productos</h1>
             <p className="text-slate-600">Gestiona colegiaturas, inscripciones, seguros, libros y otros productos</p>
           </div>
-          <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => { setEditingProduct(null); setShowAddModal(true); }}>
-            <Plus className="w-4 h-4 mr-2" />
-            Agregar Producto
-          </Button>
+          {puedeConfigurar && (
+            <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => { setEditingProduct(null); setShowAddModal(true); }}>
+              <Plus className="w-4 h-4 mr-2" />
+              Agregar Producto
+            </Button>
+          )}
         </div>
 
         {/* Estadísticas */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-          {[
-            { icon: Package,      color: "blue",   value: estadisticas.totalProductos,   label: "Total productos" },
-            { icon: ShoppingCart, color: "green",  value: estadisticas.productosActivos, label: "Productos activos" },
-            { icon: DollarSign,   color: "purple", value: estadisticas.colegiaturas,     label: "Colegiaturas" },
-            { icon: DollarSign,   color: "teal",   value: estadisticas.reinscripciones,  label: "Reinscripciones" },
-          ].map(({ icon: Icon, color, value, label }) => (
-            <Card key={label}>
-              <CardContent className="p-4 text-center">
-                <Icon className={`w-8 h-8 text-${color}-600 mx-auto mb-2`} />
-                <div className="text-2xl font-bold">{value}</div>
-                <div className="text-sm text-slate-600">{label}</div>
-              </CardContent>
-            </Card>
-          ))}
+          <Card><CardContent className="p-4 text-center">
+            <Package className="w-8 h-8 text-blue-600 mx-auto mb-2" />
+            <div className="text-2xl font-bold">{kpi(estadisticas.totalProductos)}</div>
+            <div className="text-sm text-slate-600">Total productos</div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 text-center">
+            <ShoppingCart className="w-8 h-8 text-green-600 mx-auto mb-2" />
+            <div className="text-2xl font-bold">{kpi(estadisticas.productosActivos)}</div>
+            <div className="text-sm text-slate-600">Productos activos</div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 text-center">
+            <AlertTriangle className="w-8 h-8 text-amber-600 mx-auto mb-2" />
+            <div className="text-2xl font-bold">{kpi(estadisticas.sinPrecio)}</div>
+            <div className="text-sm text-slate-600">Con algún nivel sin precio</div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 text-center">
+            <Tags className="w-8 h-8 text-purple-600 mx-auto mb-2" />
+            <div className="text-sm font-semibold text-slate-700 mb-1">Por categoría</div>
+            {sinDatos || estadisticas.porCategoria.length === 0
+              ? <div className="text-2xl font-bold">—</div>
+              : <ul className="text-xs text-slate-600 space-y-0.5">
+                  {estadisticas.porCategoria.map(c => <li key={c.valor}>{c.etiqueta}: <span className="font-semibold">{c.n}</span></li>)}
+                </ul>}
+          </CardContent></Card>
         </div>
 
         {/* Filtros */}
         <Card className="mb-6">
           <CardHeader><CardTitle>Filtros de productos</CardTitle></CardHeader>
           <CardContent>
-            <div className="flex gap-4">
-              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todas las categorías</SelectItem>
-                  <SelectItem value="COLEGIATURAS">Colegiaturas</SelectItem>
-                  <SelectItem value="INSCRIPCIONES">Inscripciones</SelectItem>
-                  <SelectItem value="REINSCRIPCIONES">Reinscripciones</SelectItem>
-                  <SelectItem value="SEGURO_ESCOLAR">Seguro Escolar</SelectItem>
-                  <SelectItem value="LIBROS">Libros</SelectItem>
-                  <SelectItem value="OTROS">Otros</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="flex flex-wrap items-end gap-4">
+              <div>
+                <Label htmlFor="filtro-categoria" className="text-xs text-slate-600">Categoría</Label>
+                <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+                  <SelectTrigger id="filtro-categoria" className="w-48"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todas las categorías</SelectItem>
+                    {CATEGORIAS.map(c => <SelectItem key={c.valor} value={c.valor}>{c.etiqueta}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
 
-              <Select value={selectedNivel} onValueChange={setSelectedNivel}>
-                <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="TODOS">Todos los niveles</SelectItem>
-                  <SelectItem value="KINDER">Solo Kinder</SelectItem>
-                  <SelectItem value="PRIMARIA">Solo Primaria</SelectItem>
-                  <SelectItem value="SECUNDARIA">Solo Secundaria</SelectItem>
-                  <SelectItem value="BACHILLERATO">Solo Bachillerato</SelectItem>
-                </SelectContent>
-              </Select>
+              <div>
+                <Label htmlFor="ver-precio-nivel" className="text-xs text-slate-600">Ver precio de</Label>
+                <Select value={selectedNivel} onValueChange={setSelectedNivel}>
+                  <SelectTrigger id="ver-precio-nivel" className="w-48"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="TODOS">Todos los niveles</SelectItem>
+                    <SelectItem value="KINDER">Kinder</SelectItem>
+                    <SelectItem value="PRIMARIA">Primaria</SelectItem>
+                    <SelectItem value="SECUNDARIA">Secundaria</SelectItem>
+                    <SelectItem value="BACHILLERATO">Bachillerato</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
               <Button variant="outline" onClick={() => { setSelectedCategory("all"); setSelectedNivel("TODOS"); }}>
                 Limpiar filtros
               </Button>
             </div>
+            <p className="mt-2 text-xs text-slate-500">La categoría filtra la lista; el nivel solo cambia qué precio se muestra en cada producto.</p>
           </CardContent>
         </Card>
 
@@ -300,15 +322,30 @@ export default function CatalogoProductos() {
         <Card>
           <CardHeader>
             <CardTitle>
-              {isLoading
+              {(isLoading || (!user && !sinCampus))
                 ? <span className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Cargando catálogo…</span>
-                : `Catálogo de productos (${filteredProductos.length})`}
+                : sinDatos ? "Catálogo de productos" : `Catálogo de productos (${filteredProductos.length})`}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
-              {filteredProductos.map((producto) => (
-                <div key={producto.id} className="flex items-center justify-between p-4 border rounded-lg hover:bg-slate-50">
+              {sinCampus && (
+                <div className="text-center py-12" role="status">
+                  <AlertTriangle className="w-12 h-12 mx-auto mb-3 text-amber-500" />
+                  <p className="font-medium text-slate-700">Tu usuario no tiene un campus asignado</p>
+                  <p className="text-sm text-slate-500 mt-1">El catálogo se consulta por campus: no se puede saber qué productos existen.</p>
+                </div>
+              )}
+              {isError && !sinCampus && (
+                <div className="text-center py-12" role="alert">
+                  <XCircle className="w-12 h-12 mx-auto mb-3 text-red-500" />
+                  <p className="font-medium text-slate-700">No se pudo cargar el catálogo</p>
+                  <p className="text-sm text-slate-500 mt-1">{mensajeError(error, "Error al consultar los productos")}</p>
+                  <Button variant="outline" className="mt-4" onClick={() => refetch()}>Reintentar</Button>
+                </div>
+              )}
+              {!sinDatos && filteredProductos.map((producto) => (
+                <div key={producto.id} data-testid={`producto-${producto.codigo}`} className="flex items-center justify-between p-4 border rounded-lg hover:bg-slate-50">
                   <div className="flex items-center space-x-4">
                     <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
                       <Package className="w-6 h-6 text-blue-600" />
@@ -333,12 +370,15 @@ export default function CatalogoProductos() {
                         <>
                           <div className="text-sm font-semibold text-slate-700 mb-1">Precios por nivel:</div>
                           <div className="space-y-1 text-xs">
-                            {(["KINDER","PRIMARIA","SECUNDARIA","BACHILLERATO"] as const).map(nivel => {
+                            {NIVELES.map(nivel => {
                               const cKey = `precio_${nivel.toLowerCase()}` as keyof Product;
+                              const centavos = Number(producto[cKey]);
                               return (
                                 <div key={nivel} className="flex justify-between gap-3">
                                   <span className="text-slate-600">{nivel.charAt(0)+nivel.slice(1).toLowerCase()}:</span>
-                                  <span className="font-medium">${((producto[cKey] as number) / 100).toLocaleString()}</span>
+                                  {centavos > 0
+                                    ? <span className="font-medium">{pesos(centavos)}</span>
+                                    : <span className="font-medium text-amber-600">Sin precio</span>}
                                 </div>
                               );
                             })}
@@ -346,11 +386,10 @@ export default function CatalogoProductos() {
                         </>
                       ) : (
                         <>
-                          <div className="text-sm font-semibold text-slate-700 mb-1">Precio para {selectedNivel}:</div>
-                          <div className="text-2xl font-bold text-blue-600">
-                            ${(precioNivel(producto) / 100).toLocaleString()}
-                          </div>
-                          <div className="text-xs text-slate-500">MXN</div>
+                          <div className="text-sm font-semibold text-slate-700 mb-1">Precio para {selectedNivel.charAt(0) + selectedNivel.slice(1).toLowerCase()}:</div>
+                          {precioNivel(producto) > 0
+                            ? <div className="text-2xl font-bold text-blue-600">{pesos(precioNivel(producto))}</div>
+                            : <div className="text-lg font-semibold text-amber-600">Sin precio</div>}
                         </>
                       )}
                       <Badge variant={producto.activo ? "default" : "secondary"}>
@@ -362,29 +401,35 @@ export default function CatalogoProductos() {
                       <Switch
                         checked={producto.activo}
                         onCheckedChange={() => handleToggleActive(producto)}
-                        disabled={toggleMutation.isPending}
+                        disabled={toggleMutation.isPending || !puedeConfigurar}
+                        aria-label={producto.activo ? `Desactivar ${producto.nombre}` : `Activar ${producto.nombre}`}
                       />
-                      <Button size="sm" variant="outline" onClick={() => handleEditProduct(producto)}>
-                        <Edit className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleDeleteProduct(producto)}
-                        className="text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200 hover:border-red-300"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
+                      {puedeConfigurar && (
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => handleEditProduct(producto)} aria-label={`Editar ${producto.nombre}`}>
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleDeleteProduct(producto)}
+                            aria-label={`Eliminar ${producto.nombre}`}
+                            className="text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200 hover:border-red-300"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
               ))}
 
-              {!isLoading && filteredProductos.length === 0 && (
+              {!isLoading && !sinDatos && !!user && filteredProductos.length === 0 && (
                 <div className="text-center py-12 text-slate-500">
                   <Package className="w-12 h-12 mx-auto mb-3 text-slate-300" />
-                  <p className="font-medium">No hay productos en este catálogo</p>
-                  <p className="text-sm mt-1">Agrega el primer producto con el botón "Agregar Producto"</p>
+                  <p className="font-medium">{productos.length > 0 ? "Ningún producto coincide con la categoría elegida" : "No hay productos en este catálogo"}</p>
+                  {productos.length === 0 && puedeConfigurar && <p className="text-sm mt-1">Agrega el primer producto con el botón "Agregar Producto"</p>}
                 </div>
               )}
             </div>
@@ -416,6 +461,7 @@ export default function CatalogoProductos() {
                   <li>• El producto del catálogo</li>
                   <li>• Los precios por nivel configurados</li>
                 </ul>
+                <p className="text-sm text-red-700 mt-2">Los cargos que ya se emitieron con este producto no cambian. Si solo quieres dejar de usarlo, desactívalo con el interruptor.</p>
               </div>
             </div>
             <div className="flex justify-end space-x-2">
@@ -451,16 +497,16 @@ export default function CatalogoProductos() {
             <form onSubmit={handleSaveProduct} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-4">
                 <div>
-                  <Label>Código del producto *</Label>
-                  <Input name="codigo" placeholder="PROD-2025" required defaultValue={editingProduct?.codigo ?? ""} />
+                  <Label htmlFor="producto-codigo">Código del producto *</Label>
+                  <Input id="producto-codigo" name="codigo" placeholder="PROD-2025" required maxLength={50} defaultValue={editingProduct?.codigo ?? ""} />
                 </div>
                 <div>
-                  <Label>Nombre del producto *</Label>
-                  <Input name="nombre" placeholder="Nombre descriptivo" required defaultValue={editingProduct?.nombre ?? ""} />
+                  <Label htmlFor="producto-nombre">Nombre del producto *</Label>
+                  <Input id="producto-nombre" name="nombre" placeholder="Nombre descriptivo" required maxLength={255} defaultValue={editingProduct?.nombre ?? ""} />
                 </div>
                 <div className="md:col-span-2">
-                  <Label>Descripción</Label>
-                  <Textarea name="descripcion" placeholder="Descripción detallada del producto…" defaultValue={editingProduct?.descripcion ?? ""} />
+                  <Label htmlFor="producto-descripcion">Descripción</Label>
+                  <Textarea id="producto-descripcion" name="descripcion" placeholder="Descripción detallada del producto…" defaultValue={editingProduct?.descripcion ?? ""} />
                 </div>
 
                 <div className="md:col-span-2">
@@ -473,6 +519,7 @@ export default function CatalogoProductos() {
                           <Label htmlFor={`precio-${nivel}`}>{nivel.charAt(0).toUpperCase()+nivel.slice(1)}</Label>
                           <Input
                             id={`precio-${nivel}`}
+                            name={`precio_${nivel}`}
                             type="number"
                             placeholder="0.00"
                             step="0.01"
@@ -483,27 +530,22 @@ export default function CatalogoProductos() {
                       );
                     })}
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">Configure el precio específico para cada nivel académico</p>
+                  <p className="text-xs text-slate-500 mt-1">Configure el precio específico para cada nivel académico. Un nivel vacío o en 0 queda sin precio: al generar cargos esos alumnos se omiten y se avisa.</p>
                 </div>
 
                 <div>
-                  <Label>Categoría *</Label>
+                  <Label htmlFor="producto-categoria">Categoría *</Label>
                   <Select name="categoria" defaultValue={editingProduct?.categoria ?? ""} required>
-                    <SelectTrigger><SelectValue placeholder="Seleccionar categoría…" /></SelectTrigger>
+                    <SelectTrigger id="producto-categoria"><SelectValue placeholder="Seleccionar categoría…" /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="COLEGIATURAS">Colegiaturas</SelectItem>
-                      <SelectItem value="INSCRIPCIONES">Inscripciones</SelectItem>
-                      <SelectItem value="REINSCRIPCIONES">Reinscripciones</SelectItem>
-                      <SelectItem value="SEGURO_ESCOLAR">Seguro Escolar</SelectItem>
-                      <SelectItem value="LIBROS">Libros</SelectItem>
-                      <SelectItem value="OTROS">Otros</SelectItem>
+                      {CATEGORIAS.map(c => <SelectItem key={c.valor} value={c.valor}>{c.etiqueta}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
                 <div>
-                  <Label>Unidad de medida</Label>
+                  <Label htmlFor="producto-unidad">Unidad de medida</Label>
                   <Select name="unidad_medida" defaultValue={editingProduct?.unidad_medida ?? "SERVICIO"}>
-                    <SelectTrigger><SelectValue placeholder="Seleccionar unidad…" /></SelectTrigger>
+                    <SelectTrigger id="producto-unidad"><SelectValue placeholder="Seleccionar unidad…" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="SERVICIO">Servicio</SelectItem>
                       <SelectItem value="PIEZA">Pieza</SelectItem>
@@ -513,8 +555,8 @@ export default function CatalogoProductos() {
                   </Select>
                 </div>
                 <div>
-                  <Label>Clave SAT</Label>
-                  <Input name="clave_sat" placeholder="80101500" defaultValue={editingProduct?.clave_sat ?? ""} />
+                  <Label htmlFor="producto-clave-sat">Clave SAT</Label>
+                  <Input id="producto-clave-sat" name="clave_sat" placeholder="80101500" maxLength={20} defaultValue={editingProduct?.clave_sat ?? ""} />
                 </div>
                 <div className="flex items-center space-x-2 pt-6">
                   <Switch name="activo" id="active" defaultChecked={editingProduct ? editingProduct.activo : true} />

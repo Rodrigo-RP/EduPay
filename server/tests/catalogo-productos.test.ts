@@ -18,6 +18,8 @@
  * CAT-12  DELETE administrador_campus → 200, registro eliminado de DB
  * CAT-13  GET / PUT / DELETE de otro campus (mismo tenant) → 403 o 404 (aislamiento)
  * CAT-14  POST código duplicado en mismo campus → 409
+ * CAT-15  PUT con código de otro producto del campus → 409 (antes 500); PUT sin cambios no audita
+ * CAT-16  Alta, cambio de precio, activación y baja quedan en audit_log con valor anterior y nuevo
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -55,6 +57,7 @@ let tokenAdminCampus: string;
 let tokenAdminOtro:   string;
 
 let createdProductId: number;
+let adminUserId: number;
 
 const PRODUCTO_BASE = {
   codigo:              "TEST-001",
@@ -107,6 +110,7 @@ beforeAll(async () => {
   const tok = (id: number, role: string, cId: number) =>
     jwt.sign({ id, role, campus_id: cId, tenant_id: tenantId }, JWT_SECRET, { expiresIn: "1h" });
 
+  adminUserId = idAdmin;
   tokenAsistente   = tok(idAsistente, "asistente",           campusId);
   tokenAdminCampus = tok(idAdmin,     "administrador_campus", campusId);
   tokenAdminOtro   = tok(idAdminOtro, "administrador_campus", campusOtroId);
@@ -221,6 +225,38 @@ describe("CF-22 — PUT /api/products/:id", () => {
   });
 });
 
+describe("CF-22 — PUT con código repetido y sin cambios", () => {
+  const auditoria = async (accion: string) => Number((await pool.query(
+    `SELECT COUNT(*)::int AS n FROM audit_log WHERE tenant_id=$1 AND entity_type='product' AND entity_id=$2 AND action=$3`,
+    [tenantId, createdProductId, accion],
+  )).rows[0].n);
+
+  it("CAT-15: PUT con el código de otro producto del campus → 409 y el producto no cambia", async () => {
+    const otro = await POST("/api/products", tokenAdminCampus, { ...PRODUCTO_BASE, codigo: "TEST-015", nombre: "Producto 015" });
+    expect(otro.status).toBe(201);
+    const otroId = Number((otro.body as any).id);
+    try {
+      const { status, body } = await PUT(`/api/products/${otroId}`, tokenAdminCampus, { codigo: "TEST-001" });
+      expect(status).toBe(409);
+      expect(String((body as any).message)).toMatch(/ya existe un producto con ese código/i);
+      const r = await pool.query(`SELECT codigo FROM products WHERE id=$1`, [otroId]);
+      expect((r.rows[0] as any).codigo).toBe("TEST-015");
+    } finally {
+      await pool.query(`DELETE FROM products WHERE id=$1`, [otroId]).catch(() => {});
+    }
+  });
+
+  it("CAT-15b: PUT que no cambia nada no agrega registros de auditoría", async () => {
+    const antes = await auditoria("product.updated");
+    expect(antes).toBe(1); // el de CAT-10
+    const { status } = await PUT(`/api/products/${createdProductId}`, tokenAdminCampus, {
+      nombre: "Colegiatura Test Actualizada", precio_kinder: 380000,
+    });
+    expect(status).toBe(200);
+    expect(await auditoria("product.updated")).toBe(antes);
+  });
+});
+
 describe("CF-22 — PATCH /api/products/:id (toggle activo)", () => {
   it("CAT-11: toggle activo false → 200, DB refleja el cambio", async () => {
     const { status, body } = await PATCH(
@@ -274,5 +310,33 @@ describe("CF-22 — DELETE /api/products/:id", () => {
   it("CAT-12b: DELETE de producto inexistente → 404", async () => {
     const { status } = await DELETE(`/api/products/999999999`, tokenAdminCampus);
     expect(status).toBe(404);
+  });
+});
+
+describe("CF-22 — Auditoría del catálogo", () => {
+  it("CAT-16: alta, cambio de precio, activación y baja quedan en audit_log con valor anterior y nuevo", async () => {
+    const rows = (await pool.query(
+      `SELECT action, user_id, previous_value, new_value, metadata
+         FROM audit_log
+        WHERE tenant_id=$1 AND entity_type='product' AND entity_id=$2
+        ORDER BY id`,
+      [tenantId, createdProductId],
+    )).rows as any[];
+    expect(rows.map((x) => x.action)).toEqual([
+      "product.created", "product.updated", "product.status_changed", "product.deleted",
+    ]);
+    expect(rows.every((x) => Number(x.user_id) === adminUserId)).toBe(true);
+
+    const [alta, cambio, estado, baja] = rows;
+    expect(JSON.parse(alta.new_value)).toMatchObject({ codigo: "TEST-001", precio_kinder: 350000, activo: true });
+    expect(alta.previous_value).toBeNull();
+    // Solo los campos que cambiaron, con su valor anterior y el nuevo.
+    expect(JSON.parse(cambio.previous_value)).toEqual({ nombre: "Colegiatura Test", precio_kinder: 350000 });
+    expect(JSON.parse(cambio.new_value)).toEqual({ nombre: "Colegiatura Test Actualizada", precio_kinder: 380000 });
+    expect(JSON.parse(estado.previous_value)).toEqual({ activo: true });
+    expect(JSON.parse(estado.new_value)).toEqual({ activo: false });
+    expect(JSON.parse(baja.previous_value)).toMatchObject({ codigo: "TEST-001", precio_kinder: 380000, activo: false });
+    expect(baja.new_value).toBeNull();
+    expect(JSON.parse(baja.metadata)).toMatchObject({ codigo: "TEST-001" });
   });
 });

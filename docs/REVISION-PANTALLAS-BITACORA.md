@@ -38,7 +38,7 @@ Estado: **cotejada** (captura contrastada con el código), **pendiente** (sin ca
 | Caja y Conciliación (5 pestañas y cierre de caja) | cotejada | Caja y banco | CAJ-01 a CAJ-19 |
 | Excepciones bancarias (bandeja, resolver, devoluciones) | cotejada | Caja y banco | EXC-01 a EXC-11 |
 | Reportes Financieros (6 pestañas y exportación) | cotejada con código y una captura (Resumen); corregida; faltan capturas de Ingresos y exportación | Reportes | REP-01 a REP-13 |
-| Catálogo Productos | pendiente | Catálogo y precios | |
+| Catálogo Productos (lista, filtros, crear, editar, eliminar) | cotejada con código y 3 capturas; corregida salvo CAT-06 y CAT-11 | Catálogo y precios | CAT-01 a CAT-12 |
 | Asignación de Precios | pendiente | Catálogo y precios | |
 | Becas y Descuentos | pendiente | Catálogo y precios | |
 | Fiscal y Contable | pendiente | Fiscal | |
@@ -66,6 +66,7 @@ Tipo: **D** dinero o cifra, **E** engaña al usuario, **R** función repetida, *
 | Id | Hallazgo | Tipo | Evidencia | Destino |
 |---|---|---|---|---|
 | GEN-01 | La sesión de las capturas es `administrador_general`; el ruteo del superadmin no se ha cotejado | — | `App.tsx:92-143` | Pendiente de captura |
+| GEN-02 | En las capturas de Reportes Financieros y Catálogo hay barra de desplazamiento horizontal y el borde derecho queda cortado (botón "Agregar Producto", cuarta tarjeta, correo del usuario). Causa probable: el contenedor `flex-1 flex flex-col` de `App.tsx` no tiene `min-w-0` y el encabezado con tres selectores, buscador y botones es más ancho que el espacio disponible; con ENC-01 el encabezado queda más angosto fuera del Dashboard [NO VERIFICADO en pantalla] | V | capturas 29-dic, `App.tsx:96-98, 153-155` | E2 |
 | ENC-01 | Filtros Ciclo, Nivel y Período del encabezado casi nunca tienen efecto; solo se ocultan en Estudiantes y Familias (D-26) | E | `header.tsx:24` | E2 |
 
 ### Dashboard
@@ -271,6 +272,39 @@ Cotejo hecho el 29-dic-2026 solo contra el código (`reportes-financieros.tsx` y
 
 **Lo real de la pantalla (se conserva):** filtros validados en el servidor (400 si un filtro viene repetido o el concepto no es numérico), consulta por campus del usuario, exportación a Excel y PDF reales con encabezado de filtros y nombre del usuario.
 
+### Catálogo de Productos
+Cotejo del 29-dic-2026 con tres capturas (lista, crear y editar) y el código (`catalogo-productos.tsx`, `misc.ts:1819-1984`, `charges.ts`). Las capturas son anteriores a ENC-01: todavía muestran Ciclo, Nivel y Período arriba. La pantalla sí se usa: Cargos ("Desde catálogo de productos") y Asignación de Precios generan cargos con sus precios por nivel. Prioridad alta: CAT-01 (un fallo se ve como catálogo vacío), CAT-05 (editar con un código repetido da error 500) y CAT-06 (el vínculo con los conceptos es por nombre).
+
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| CAT-01 | Si la consulta falla (error del servidor, sin permiso, usuario sin campus) la pantalla muestra "No hay productos en este catálogo. Agrega el primer producto": no lee el error. Usa `fetch` directo en lugar de `apiRequest` (EXC-01 y EXC-09 en otra pantalla) | E | `:41-45, 62-65, 323-329` | E2 |
+| CAT-02 | El filtro "Todos los niveles / Solo Kinder…" no filtra productos: solo cambia qué precio se enseña en cada fila ("Precio para KINDER"). Visible en la captura como un selector igual al de categoría | E | `:211-216, 280-291, 331-355` | E2 |
+| CAT-03 | Las tarjetas "Colegiaturas" y "Reinscripciones" cuentan productos de esa categoría (no dinero, no cargos) y llevan ícono de dinero; cubren 2 de las 6 categorías y no cambian con los filtros. En la captura: 1 producto de categoría "Otros" y las dos en 0 | E/V | `:206-211, 246-261` | E2 |
+| CAT-04 | Los precios se dan con `toLocaleString()` sin moneda fija ni centavos: $300 pero $299.5 si hay centavos, distinto del resto del sistema | V | `:343, 351` | E2 |
+| CAT-05 | Editar un producto con un código que ya existe en el campus responde 500 "Error interno del servidor"; crear sí responde 409 con mensaje claro | E/S | `misc.ts:1876-1933` (sin captura de 23505) | E2 |
+| CAT-06 | Los cargos "Desde catálogo" unen producto y concepto solo por nombre exacto: renombrar un producto crea un concepto nuevo, y un concepto existente con ese nombre se reutiliza con su periodicidad (el monto del concepto nuevo es el mayor de los 4 precios) | D | `charges.ts:~436-450`, D-04 | P-32, E1 |
+| CAT-07 | Un precio vacío o 0 en un nivel se guarda sin aviso y la lista lo muestra como $0; al generar cargos esos alumnos se omiten (el servidor sí los reporta como "sin precio") | V | `:121-124, 343`; `charges.ts:~494-500` | E2 |
+| CAT-08 | Crear, editar, activar o borrar productos y cambiar precios no deja registro de auditoría en esas rutas [NO VERIFICADO si otro mecanismo general lo registra]; el borrado es permanente y el aviso no dice que los cargos ya emitidos no cambian | S/E | `misc.ts:1841-1984` | E2 |
+| CAT-09 | Las etiquetas de Código, Nombre, Descripción, Categoría, Unidad y Clave SAT no están ligadas a su campo (sin `htmlFor`/`id`); solo los cuatro precios sí | V | `:455-515` | E2 |
+| CAT-10 | Al guardar solo se refresca la consulta `["products"]`, pero Cargos y Asignación de Precios leen `["/api/products"]`: sus listas no se renuevan al instante (30 s o al volver a enfocar la ventana) [NO VERIFICADO con cambios en vivo] | R | `:55-56`; `asignacion-precios.tsx:65`, `cargos-paneles.tsx:72` | E2 |
+| CAT-11 | Clave SAT y Unidad de medida se capturan pero ningún flujo del servidor las usa fuera de este CRUD y la carga de demostración (no llegan a facturas); "Unidad de medida" es una lista propia (Servicio, Pieza, Lote, Kilogramo), no las claves de unidad del SAT, y la Clave SAT no se valida | M | `misc.ts`, `seed-demo.ts` (búsqueda en `server/`) | P-33, E1 |
+| CAT-12 | Los botones Agregar, Editar y Eliminar se muestran sin revisar el permiso de configurar; hoy los roles que ven la pantalla coinciden con los que pueden configurar. El menú y el comentario de la página hablan del módulo Conceptos, el servidor exige Productos | S/V | `catalogo-productos.tsx:9`, `sidebar.tsx:135-143` | E2 |
+
+**Corregido el 29-dic-2026 (sin commit):** CAT-01, 02, 03, 04, 05, 07, 08, 09, 10 y 12, y GEN-02. Quedan CAT-06 (P-32) y CAT-11 (P-33).
+- CAT-01: si la consulta falla se muestra el mensaje del servidor con "Reintentar"; sin campus se avisa; las tarjetas muestran "—"; la pantalla usa `apiRequest`.
+- CAT-02: el selector de nivel se llama "Ver precio de" y una nota aclara que la categoría filtra la lista y el nivel solo cambia el precio mostrado.
+- CAT-03: las tarjetas son Total, Activos, "Con algún nivel sin precio" y "Por categoría" (solo categorías con productos).
+- CAT-04 y CAT-07: precios en pesos con centavos (es-MX); un nivel en 0 se ve como "Sin precio" y el formulario explica que esos alumnos se omiten al generar cargos.
+- CAT-05: editar con un código repetido responde 409 con el mismo mensaje que crear (`misc.ts`).
+- CAT-08: alta, cambio de campos o precios, activación y baja de productos quedan en `audit_log` (acciones `product.created`, `product.updated`, `product.status_changed`, `product.deleted`) con el usuario y, en los cambios, solo los campos modificados con su valor anterior y el nuevo. Un guardado sin cambios no registra nada. El aviso de eliminar dice que los cargos ya emitidos no cambian.
+- CAT-09: etiquetas ligadas a sus campos; botones de editar, eliminar y el interruptor con nombre accesible.
+- CAT-10: la pantalla usa la misma llave de consulta (`/api/products`) que Cargos y Asignación de Precios; al guardar se refrescan las tres.
+- CAT-12: Agregar, Editar y Eliminar solo aparecen con el permiso de configurar productos; el interruptor se deshabilita sin él. El comentario de la página ya dice Productos; el permiso del menú (Conceptos) no se tocó.
+- GEN-02: el contenedor principal lleva `min-w-0` (`App.tsx`, dos bloques) para que un encabezado ancho ya no ensanche la página; en pantallas menores a 1536 px los selectores del Dashboard pierden su ícono y rótulo y conservan un nombre accesible.
+- Pruebas nuevas: CAT-15, CAT-15b y CAT-16 en `catalogo-productos.test.ts`, y `e2e/45-catalogo-productos.spec.ts` (CP-01 error de lectura, CP-02 alta, código repetido y auditoría).
+
+**Lo real de la pantalla (se conserva):** consultas y escrituras filtradas por campus y escuela del usuario, código único por campus (409 al crear), validación de precios no negativos en el servidor, interruptor de activo con solo ese campo, y generación de cargos que reporta a los alumnos sin precio.
+
 ## 5. Decisiones y reglas ya tomadas
 
 | Fecha | Decisión | Dónde |
@@ -297,6 +331,8 @@ Cotejo hecho el 29-dic-2026 solo contra el código (`reportes-financieros.tsx` y
 |---|---|
 | 23-dic-2026 | Inventario de las 40 vistas con seis lecturas en paralelo; 31 funciones repetidas |
 | 29-dic-2026 | Corrección de REP-01, 02, 04, 05, 07, 08, 09, 11 y 12 (servidor y pantalla); preguntas P-29 a P-31; pruebas FIN-30 y FIN-31 |
+| 29-dic-2026 | Corrección de Catálogo Productos (CAT-01 a 05, 07 a 10 y 12), auditoría del catálogo en el servidor y GEN-02; pruebas CAT-15, CAT-15b, CAT-16 y e2e 45 |
+| 29-dic-2026 | Cotejo de Catálogo Productos (3 capturas y código): CAT-01 a CAT-12 y GEN-02; preguntas P-32 y P-33 |
 | 29-dic-2026 | CI en rojo desde el 29-dic (e2e CB-05): la vista previa del PDF bancario ya no decía "la base de datos no cambió"; se restauró la frase sin el texto técnico. Suite e2e completa (117 pasan, 20 omitidas) y unitarias (1700) corridas en PostgreSQL 18 desechable; la fecha de la tarjeta de Stripe se revirtió por el e2e 33 |
 | 29-dic-2026 | Cotejo de Reportes Financieros contra el código (REP-01 a REP-12); faltan capturas |
 | 28-dic-2026 | Retiro de 6 archivos sin uso; 7 decisiones de producto; documentos de preguntas y plan; cotejo de Dashboard, Estudiantes, Familias, Cargos y Pagos |
@@ -312,4 +348,4 @@ Cotejo hecho el 29-dic-2026 solo contra el código (`reportes-financieros.tsx` y
 
 ## 8. Siguiente paso
 
-Confirmar Reportes Financieros con capturas (REP-01 a REP-12 salen solo del código), corregir lo autorizado y seguir con Catálogo Productos. La familia Caja y banco (Pagos, Caja y Conciliación, Excepciones) ya está cotejada completa. Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.
+Seguir con Asignación de Precios (CAT-06 y CAT-11 esperan P-32 y P-33). La familia Caja y banco (Pagos, Caja y Conciliación, Excepciones) ya está cotejada completa. Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.

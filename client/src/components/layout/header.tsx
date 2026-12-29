@@ -43,10 +43,10 @@ export default function Header() {
           {mostrarFiltrosAcademicos && <>
             {/* Selector de Ciclo Escolar */}
             <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-slate-500" />
-              <span className="text-xs text-slate-600">Ciclo:</span>
+              <Calendar className="hidden 2xl:block w-4 h-4 text-slate-500" />
+              <span className="hidden 2xl:inline text-xs text-slate-600">Ciclo:</span>
               <Select value={selectedCiclo} onValueChange={setSelectedCiclo}>
-                <SelectTrigger className="w-32 h-8 text-xs">
+                <SelectTrigger className="w-32 h-8 text-xs" aria-label="Ciclo escolar">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -61,10 +61,10 @@ export default function Header() {
 
             {/* Selector de Nivel Escolar */}
             <div className="flex items-center gap-2">
-              <GraduationCap className="w-4 h-4 text-slate-500" />
-              <span className="text-xs text-slate-600">Nivel:</span>
+              <GraduationCap className="hidden 2xl:block w-4 h-4 text-slate-500" />
+              <span className="hidden 2xl:inline text-xs text-slate-600">Nivel:</span>
               <Select value={selectedNivel} onValueChange={setSelectedNivel}>
-                <SelectTrigger className="w-36 h-8 text-xs">
+                <SelectTrigger className="w-36 h-8 text-xs" aria-label="Nivel escolar">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -79,10 +79,10 @@ export default function Header() {
 
             {/* Selector de Período */}
             <div className="flex items-center gap-2">
-              <CalendarDays className="w-4 h-4 text-slate-500" />
-              <span className="text-xs text-slate-600">Período:</span>
+              <CalendarDays className="hidden 2xl:block w-4 h-4 text-slate-500" />
+              <span className="hidden 2xl:inline text-xs text-slate-600">Período:</span>
               <Select value={selectedPeriodo} onValueChange={setSelectedPeriodo}>
-                <SelectTrigger className="w-32 h-8 text-xs">
+                <SelectTrigger className="w-32 h-8 text-xs" aria-label="Período">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

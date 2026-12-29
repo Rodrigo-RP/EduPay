@@ -13,7 +13,7 @@ import { storage } from "../storage";
 import { checkCampusAccess, authenticateToken, requireAuth, checkCampusTenant, hasPermissionForUser, JWT_SECRET} from "./shared";
 import { MODULES, ACTIONS } from "@shared/permissions";
 import { students, guardians, charges, payments, concepts, invoices, families, family_students, payment_applications, payment_events, audit_log } from "@shared/schema";
-import { enqueueAuditLog } from "../audit-retry";
+import { enqueueAuditLog, type AuditLogPayload } from "../audit-retry";
 import { z } from "zod/v4";
 import jwt from "jsonwebtoken";
 import { chargeBalance } from "../../shared/charge-balance";
@@ -1815,6 +1815,59 @@ export function registerMiscRoutes(app: Express): void {
   // Guard: MODULES.PRODUCTS + ACTIONS.READ (GET) / ACTIONS.CONFIGURE (resto)
   // ══════════════════════════════════════════════════════════════════════════
 
+  // Auditoría del catálogo: quién cambió qué producto o precio, con el valor anterior y el nuevo.
+  const CAMPOS_PRODUCTO = [
+    "codigo", "nombre", "categoria", "unidad_medida", "clave_sat", "activo",
+    "precio_kinder", "precio_primaria", "precio_secundaria", "precio_bachillerato",
+  ] as const;
+  const resumenProducto = (row: any): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const campo of CAMPOS_PRODUCTO) {
+      const valor = row?.[campo] ?? null;
+      out[campo] = campo.startsWith("precio_") && valor !== null ? Number(valor) : valor;
+    }
+    return out;
+  };
+  // Solo los campos que cambiaron (anterior y nuevo con las mismas llaves).
+  const cambiosProducto = (antes: any, despues: any) => {
+    const a = resumenProducto(antes);
+    const d = resumenProducto(despues);
+    const previous: Record<string, unknown> = {};
+    const next: Record<string, unknown> = {};
+    for (const campo of CAMPOS_PRODUCTO) {
+      if (a[campo] !== d[campo]) { previous[campo] = a[campo]; next[campo] = d[campo]; }
+    }
+    return { previous, next, hayCambios: Object.keys(next).length > 0 };
+  };
+  const auditarProducto = async (
+    req: any, action: string, productId: number, codigo: unknown,
+    previous?: Record<string, unknown>, next?: Record<string, unknown>,
+  ) => {
+    const payload: AuditLogPayload = {
+      tenant_id: Number(req.user?.tenant_id),
+      user_id: req.user?.id ?? null,
+      action,
+      entity_type: "product",
+      entity_id: productId,
+      metadata: { campus_id: req.user?.campus_id ?? null, codigo: codigo ?? null },
+      previous_value: previous,
+      new_value: next,
+    };
+    try {
+      await pool.query(
+        `INSERT INTO audit_log (tenant_id, user_id, action, entity_type, entity_id, metadata, previous_value, new_value)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [payload.tenant_id, payload.user_id, action, "product", productId,
+         JSON.stringify(payload.metadata),
+         previous ? JSON.stringify(previous) : null,
+         next ? JSON.stringify(next) : null],
+      );
+    } catch (err) {
+      // Un fallo de auditoría no deshace el cambio ya guardado; se reintenta desde la cola.
+      enqueueAuditLog(payload, err);
+    }
+  };
+
   // GET /api/products  — lista del campus
   app.get("/api/products", authenticateToken, async (req: any, res) => {
     try {
@@ -1865,6 +1918,7 @@ export function registerMiscRoutes(app: Express): void {
          unidad_medida ?? "SERVICIO", clave_sat ?? null, activo ?? true,
          precio_kinder, precio_primaria, precio_secundaria, precio_bachillerato],
       );
+      await auditarProducto(req, "product.created", r.rows[0].id, r.rows[0].codigo, undefined, resumenProducto(r.rows[0]));
       res.status(201).json(r.rows[0]);
     } catch (e: any) {
       if (e.code === "23505") return res.status(409).json({ message: "Ya existe un producto con ese código en este campus" });
@@ -1887,9 +1941,11 @@ export function registerMiscRoutes(app: Express): void {
         precio_kinder, precio_primaria, precio_secundaria, precio_bachillerato,
       } = req.body ?? {};
 
-      // Verify ownership
+      // Verify ownership (y valores anteriores para la auditoría)
       const exists = await pool.query(
-        `SELECT id FROM products WHERE id=$1 AND campus_id=$2 AND tenant_id=$3`,
+        `SELECT id, codigo, nombre, categoria, unidad_medida, clave_sat, activo,
+                precio_kinder, precio_primaria, precio_secundaria, precio_bachillerato
+           FROM products WHERE id=$1 AND campus_id=$2 AND tenant_id=$3`,
         [id, campus_id, tenant_id],
       );
       if (!exists.rows.length) return res.status(404).json({ message: "Producto no encontrado" });
@@ -1926,8 +1982,13 @@ export function registerMiscRoutes(app: Express): void {
          precio_secundaria !== undefined ? precio_secundaria : null,
          precio_bachillerato !== undefined ? precio_bachillerato : null],
       );
+      const cambios = cambiosProducto(exists.rows[0], r.rows[0]);
+      if (cambios.hayCambios) {
+        await auditarProducto(req, "product.updated", id, r.rows[0].codigo, cambios.previous, cambios.next);
+      }
       res.json(r.rows[0]);
     } catch (e: any) {
+      if (e.code === "23505") return res.status(409).json({ message: "Ya existe un producto con ese código en este campus" });
       res.status(500).json({ message: "Error interno del servidor" });
     }
   });
@@ -1942,7 +2003,7 @@ export function registerMiscRoutes(app: Express): void {
       const id = Number(req.params.id);
       if (!id) return res.status(400).json({ message: "id inválido" });
       const exists = await pool.query(
-        `SELECT id FROM products WHERE id=$1 AND campus_id=$2 AND tenant_id=$3`,
+        `SELECT id, codigo, activo FROM products WHERE id=$1 AND campus_id=$2 AND tenant_id=$3`,
         [id, campus_id, tenant_id],
       );
       if (!exists.rows.length) return res.status(404).json({ message: "Producto no encontrado" });
@@ -1957,6 +2018,10 @@ export function registerMiscRoutes(app: Express): void {
           WHERE id=$1 AND campus_id=$2 AND tenant_id=$3 RETURNING *`,
         [id, campus_id, tenant_id, activo],
       );
+      if (exists.rows[0].activo !== r.rows[0].activo) {
+        await auditarProducto(req, "product.status_changed", id, r.rows[0].codigo,
+          { activo: exists.rows[0].activo }, { activo: r.rows[0].activo });
+      }
       res.json(r.rows[0]);
     } catch (e: any) {
       res.status(500).json({ message: "Error interno del servidor" });
@@ -1973,10 +2038,13 @@ export function registerMiscRoutes(app: Express): void {
       const id = Number(req.params.id);
       if (!id) return res.status(400).json({ message: "id inválido" });
       const r = await pool.query(
-        `DELETE FROM products WHERE id=$1 AND campus_id=$2 AND tenant_id=$3 RETURNING id`,
+        `DELETE FROM products WHERE id=$1 AND campus_id=$2 AND tenant_id=$3
+          RETURNING id, codigo, nombre, categoria, unidad_medida, clave_sat, activo,
+                    precio_kinder, precio_primaria, precio_secundaria, precio_bachillerato`,
         [id, campus_id, tenant_id],
       );
       if (!r.rows.length) return res.status(404).json({ message: "Producto no encontrado" });
+      await auditarProducto(req, "product.deleted", id, r.rows[0].codigo, resumenProducto(r.rows[0]), undefined);
       res.json({ deleted: true, id });
     } catch (e: any) {
       res.status(500).json({ message: "Error interno del servidor" });

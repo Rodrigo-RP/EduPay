@@ -35,7 +35,7 @@ Estado: **cotejada** (captura contrastada con el código), **pendiente** (sin ca
 | Cargos (lista, Generar, Extraordinarios, Recargos y mora, diálogos) | cotejada | Cobranza | CAR-01 a CAR-11 |
 | Pagos (lista y Conciliación) | cotejada | Caja y banco (pestaña) | PAG-01 a PAG-09 |
 | Cuentas por Cobrar (lista, seguimiento, reportes y diálogos) | cotejada | Cobranza | CXC-01 a CXC-15 |
-| Caja y Conciliación | pendiente | Caja y banco | |
+| Caja y Conciliación (5 pestañas y cierre de caja) | cotejada | Caja y banco | CAJ-01 a CAJ-19 |
 | Excepciones bancarias | pendiente | Caja y banco | |
 | Reportes Financieros | pendiente | Reportes | |
 | Catálogo Productos | pendiente | Catálogo y precios | |
@@ -161,6 +161,33 @@ Prioridad alta: CXC-02 y CXC-09 (datos inventados que se pueden entregar como re
 - Promesa: un solo selector ("Estudiante"); texto veraz. "Llamar" y "Enviar Email" ahora dicen "Programar llamada" y "Registrar recordatorio". El botón "$" lleva a Caja y Conciliación. Iniciar Cobranza lista VENCIDO y MOROSO.
 - **Sigue abierto:** CXC-13 (dos definiciones de moroso, requiere decisión P-08) y el envío real de recordatorios (depende del módulo de correo: worker apagado a propósito, Resend sin confirmar en producción).
 
+### Caja y Conciliación
+Prioridad alta: CAJ-01 (excedente del cobro en efectivo), CAJ-04 (HTML del recibo sin escapar), CAJ-08 (la conciliación aplica pagos sin avisar), CAJ-11 y CAJ-12 (cierre de caja irreversible, sin confirmación y sin mostrar la diferencia).
+
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| CAJ-01 | Si el monto recibido excede el saldo del cargo, el servidor guarda el excedente como saldo a favor de la familia (`family_credits`, origen `excedente_caja`); la pantalla no lo avisa, no calcula cambio y el recibo imprime el monto recibido como total. El mensaje del servidor que lo explica se ignora | D/E | `cash-payment.ts:113-123`, `conciliacion.ts:802-804`, `caja-conciliacion.tsx:643-670` | P-24 |
+| CAJ-02 | El folio del recibo es `REC-` más milisegundos del navegador, serie "A" fija: no es el número del pago, no se puede reimprimir igual ni auditar; Pagos genera otro recibo distinto (PAG-05) | E/R | `:235-237` | E2 |
+| CAJ-03 | "SON: ..." escribe cifras, no letras ("5 MIL 0 PESOS") e ignora los centavos | E | `:599-605` | E2 |
+| CAJ-04 | Nombre del alumno, "Recibido por", observaciones y logo se insertan sin escapar en el HTML del recibo, que se pasa a `innerHTML` (descarga PNG) y a `document.write` en una ventana del mismo origen (imprimir). La vista previa sí va en iframe con sandbox | S | `:150-171, 516-550, 1910-1913` | E2, I-04 |
+| CAJ-05 | "Enviar por Email" y "Compartir por WhatsApp" abren un correo y un chat vacíos (sin adjunto ni número); el correo dice "Adjunto el recibo" y el aviso dice que se abrió para compartir el recibo. Las funciones de compartir y generar imagen están duplicadas (dos copias) | E/R | `:173-198, 552-597, 1931-1947` | E2 |
+| CAJ-06 | "Transferencias" y "Total del día" usan el total histórico de todos los movimientos del campus (conciliados o no, créditos y débitos) sumado al efectivo de hoy; "Por conciliar" también es histórico | D/E | `:95-103, 1779, 1815`, `conciliacion.ts:940-962` | E2, P-25 |
+| CAJ-07 | Cobro: "Recibido por" es texto libre y el recibo lo imprime como "Autorizado por"; no está ligado al usuario de la sesión (la auditoría sí guarda el id) | E | `:216-224, 496` | E2 |
+| CAJ-08 | "Ejecutar conciliación" aplica pagos a cargos de forma automática (puntuación 90 o más) sin vista previa ni confirmación, y el texto solo dice "detectar diferencias". El aviso no dice cuántos se conciliaron, se descartan las sugerencias de 70 a 89 y no se refrescan las cifras (invalida `["/api/caja"]`, que no coincide con `/api/caja/estadisticas-conciliacion`) | D/E | `:1501-1509, 1620-1623`, `conciliacion.ts:965-1056` | E2, P-26 |
+| CAJ-09 | Dos motores de auto-conciliación con el mismo código (`/api/caja/ejecutar-conciliacion` y `/api/conciliacion/auto-match/:campusId`) y dos botones (pestaña Conciliación y "Auto-conciliar N pendientes" en Importar SPEI), con respuestas distintas | R | `conciliacion.ts:965, 1627`, `:1101` | E2 |
+| CAJ-10 | Los dos motores comparan contra una lista fija de roles que incluye `caja` y `auxiliar_caja` (no son roles actuales) y deja fuera a contador general y auxiliar contable, mientras el resto de Caja usa permisos; el botón se muestra a todos [NO VERIFICADO el efecto con la matriz de permisos] | S/E | `conciliacion.ts:970, 1634` | E2 |
+| CAJ-11 | "Cerrar caja del día" (rojo) cierra con un clic, sin confirmación. El corte es irreversible y después no entran cobros ese día | E | `:1701-1709`, `conciliacion.ts:758, 1140` | E2 |
+| CAJ-12 | Tras el cierre no se muestra la diferencia de efectivo ni el efectivo registrado, aunque se guardan (`diferencia_efectivo_centavos`); solo aparecen lo capturado y las devoluciones. Quien cuenta nunca ve el resultado del arqueo | E | `:1651-1660`, `conciliacion.ts:1058-1068` | E2 |
+| CAJ-13 | "Ingresos bancarios confirmados" del cierre suma pagos del día que no son efectivo (tarjeta, etc.), no movimientos del banco ni conciliados | D/E | `conciliacion.ts:1166-1167` | P-25 |
+| CAJ-14 | "Generar reporte" del cierre no tiene acción | M | `:1710-1713` | E2 |
+| CAJ-15 | El cierre de caja está dentro de la pestaña "Conciliación automática", mezclado con la conciliación bancaria | M | `:1642-1716` | E1 (pestaña propia) |
+| CAJ-16 | Transferencia manual sin nombre ni CLABE del ordenante: el motor solo puede puntuar por monto. Siempre crédito. Lista de "recientes" limitada a 100 y sin paginar, con fecha cruda y solo dos estados | E | `:849-860, 971-984`, `conciliacion.ts:870` | E2 |
+| CAJ-17 | Importar SPEI (CSV pegado): el análisis parte por comas (rompe descripciones con comas o comillas), no hay vista previa del servidor como en el PDF y el campus cae a 1 si la sesión no lo trae. El texto "nada se guardará sin tu confirmación" solo vale para la pestaña de PDF/XML | E/S | `:995-1072` | E2 |
+| CAJ-18 | El cajero ve texto técnico ("dry_run=true") | V | `:1375` | E2 |
+| CAJ-19 | "Registro de Pagos Manual" solo registra efectivo (otros métodos manuales no existen aquí); el monto muestra "5000" como texto de ejemplo y parece un valor | V | `:703, 757` | E2 |
+
+**Lo real de la pantalla (se conserva):** cobro en efectivo con llave de idempotencia, candado por día y bloqueo después del corte; importación de estado de cuenta BBVA/Santander con vista previa y confirmación; cierre persistido con auditoría.
+
 ## 5. Decisiones y reglas ya tomadas
 
 | Fecha | Decisión | Dónde |
@@ -189,8 +216,9 @@ Prioridad alta: CXC-02 y CXC-09 (datos inventados que se pueden entregar como re
 | 28-dic-2026 | Retiro de 6 archivos sin uso; 7 decisiones de producto; documentos de preguntas y plan; cotejo de Dashboard, Estudiantes, Familias, Cargos y Pagos |
 | 28-dic-2026 | Se encontró que las cifras ya estaban unificadas desde el 7-dic; se corrigió la sección 5 del inventario |
 | 29-dic-2026 | Cotejo de Cuentas por Cobrar (10 capturas): CXC-01 a CXC-15; hallazgos de prioridad alta en reportes con datos inventados y en promesas de pago |
+| 29-dic-2026 | Cotejo de Caja y Conciliación (6 capturas y código): CAJ-01 a CAJ-19; altas en excedente de efectivo, HTML del recibo, conciliación sin aviso y cierre de caja |
 | 29-dic-2026 | Primera corrección de código: Cuentas por Cobrar (reportes reales, textos veraces, selectores, filtros). tsc y build correctos; prueba nueva de 10 casos pasa; e2e no corridos |
 
 ## 8. Siguiente paso
 
-Cotejar Caja y Conciliación (siguiente en el menú) y agregar sus hallazgos con el prefijo `CAJ-`. Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.
+Cotejar Excepciones bancarias (siguiente en el menú) con el prefijo `EXC-`; mantener juntas las de Caja y banco (Pagos, Caja y Conciliación, Excepciones). Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.

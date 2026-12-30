@@ -609,7 +609,9 @@ export const invoices = pgTable("invoices", {
 
   created_at: timestamp("created_at").defaultNow(),
   updated_at: timestamp("updated_at").defaultNow(),
-}, () => [
+}, (table) => [
+  // Una factura por pago (migración 0016). Impide timbrar y guardar dos CFDI del mismo pago.
+  uniqueIndex("invoices_payment_id_unique").on(table.payment_id),
   // ── CHECK constraints IEDU — definición exacta que ya existe en la DB real.
   // Declaradas aquí para que drizzle-kit no proponga eliminarlas.
   // Las constraints fueron creadas vía migración SQL cruda; este bloque solo

@@ -164,7 +164,7 @@ export const KNOWLEDGE_BASE: KnowledgeModule[] = [
   {
     route: "/asignacion-precios",
     label: "Asignación de Precios",
-    description: "Asignar precios por nivel, grado o grupo.",
+    description: "Aplica un producto del catálogo como cargo a todos los alumnos activos, a un nivel o a alumnos específicos, con el precio que tiene el producto para el nivel de cada alumno.",
     keywords: [
       "asignacion de precios", "asignar precio", "precio por nivel", "precio por grado",
       "tarifa por nivel", "precio colegiatura", "cuanto cobrar", "configurar precio",
@@ -187,7 +187,7 @@ export const KNOWLEDGE_BASE: KnowledgeModule[] = [
   {
     route: "/fiscal-contable",
     label: "Fiscal y Contable",
-    description: "CFDIs, facturas, notas de crédito y módulo fiscal.",
+    description: "Pagos pendientes de timbrar, timbrado por lote en sandbox, estado del PAC y reporte mensual en Excel para el contador. No emite facturas automáticamente ni lista o cancela facturas.",
     keywords: [
       "factura", "facturas", "cfdi", "cfdi4", "facturacion", "fiscal", "contable",
       "nota de credito", "timbrado", "timbrar", "sat", "rfc", "razon social",

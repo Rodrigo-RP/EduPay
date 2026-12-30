@@ -113,6 +113,13 @@
       "when": 1798045048277,
       "tag": "0015_tenant_id_no_nulo",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798653729983,
+      "tag": "0016_invoices_payment_id_unico",
+      "breakpoints": true
     }
   ]
 }

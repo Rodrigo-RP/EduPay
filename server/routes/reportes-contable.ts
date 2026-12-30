@@ -26,12 +26,20 @@ interface ContableRow {
 
 // ── Query compartida ───────────────────────────────────────────────────────────
 
-async function fetchContableData(
+export async function fetchContableData(
   campusId: number,
+  tenantId: number,
   filters: ContableFilters,
 ): Promise<ContableRow[]> {
-  const params: (string | number)[] = [campusId];
-  const where: string[] = ["s.campus_id=$1"];
+  // FIS-11: solo pagos exitosos y de la escuela de la sesión (antes sumaba pendientes, fallidos y reversados).
+  const params: (string | number)[] = [campusId, tenantId];
+  const where: string[] = [
+    "s.campus_id=$1",
+    "s.tenant_id=$2",
+    "p.tenant_id=$2",
+    "c.tenant_id=$2",
+    "p.estado='exitoso'",
+  ];
 
   // Filtro ciclo escolar (sobre charges)
   if (filters.ciclo) {
@@ -76,6 +84,20 @@ async function fetchContableData(
   }));
 }
 
+const PERIODO_VALIDO = /^\d{4}-(0[1-9]|1[0-2])$/;
+const CICLO_VALIDO = /^\d{4}-\d{4}$/;
+
+/** Devuelve el mensaje de error si algún filtro no tiene el formato esperado. */
+function filtrosInvalidos(ciclo: unknown, periodo: unknown): string | null {
+  if (ciclo !== undefined && !(typeof ciclo === "string" && CICLO_VALIDO.test(ciclo))) {
+    return "ciclo debe tener el formato AAAA-AAAA";
+  }
+  if (periodo !== undefined && !(typeof periodo === "string" && PERIODO_VALIDO.test(periodo))) {
+    return "periodo debe tener el formato AAAA-MM";
+  }
+  return null;
+}
+
 // ── Registro de rutas ──────────────────────────────────────────────────────────
 
 export function registerReportesContableRoutes(app: Express): void {
@@ -91,12 +113,16 @@ export function registerReportesContableRoutes(app: Express): void {
       }
 
       const campusId = user.campus_id as number;
+      const tenantId = user.tenant_id as number;
+      if (!campusId || !tenantId) return res.status(403).json({ message: "Campus y tenant requeridos" });
       const { ciclo, periodo } = req.query as {
         ciclo?:   string;
         periodo?: string;
       };
+      const invalido = filtrosInvalidos(ciclo, periodo);
+      if (invalido) return res.status(400).json({ message: invalido });
 
-      const reportes = await fetchContableData(campusId, { ciclo, periodo });
+      const reportes = await fetchContableData(campusId, tenantId, { ciclo, periodo });
 
       return res.json({
         reportes,
@@ -126,6 +152,8 @@ export function registerReportesContableRoutes(app: Express): void {
       }
 
       const campusId = user.campus_id as number;
+      const tenantId = user.tenant_id as number;
+      if (!campusId || !tenantId) return res.status(403).json({ message: "Campus y tenant requeridos" });
       const { formato = "excel", ciclo, periodo } = req.body as {
         formato?: "excel" | "pdf";
         ciclo?:   string;
@@ -138,7 +166,10 @@ export function registerReportesContableRoutes(app: Express): void {
           .json({ message: "Formato inválido. Use 'excel' o 'pdf'" });
       }
 
-      const reportes = await fetchContableData(campusId, { ciclo, periodo });
+      const invalido = filtrosInvalidos(ciclo, periodo);
+      if (invalido) return res.status(400).json({ message: invalido });
+
+      const reportes = await fetchContableData(campusId, tenantId, { ciclo, periodo });
 
       const appliedFilters: Record<string, string> = {};
       if (ciclo)   appliedFilters["Ciclo"]   = ciclo;

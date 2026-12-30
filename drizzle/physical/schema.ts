@@ -876,6 +876,7 @@ export const invoices = pgTable("invoices", {
 			foreignColumns: [tenants.id],
 			name: "invoices_tenant_id_fkey"
 		}),
+	uniqueIndex("invoices_payment_id_unique").using("btree", table.paymentId.asc().nullsLast().op("int4_ops")),
 	pgPolicy("tenant_isolation", { as: "permissive", for: "all", to: ["public"], using: sql`((current_setting('app.current_tenant'::text, true) = ''::text) OR ((tenant_id)::text = current_setting('app.current_tenant'::text, true)) OR (current_setting('app.current_tenant'::text, true) IS NULL))`, withCheck: sql`((current_setting('app.current_tenant'::text, true) = ''::text) OR ((tenant_id)::text = current_setting('app.current_tenant'::text, true)) OR (current_setting('app.current_tenant'::text, true) IS NULL))`  }),
 	check("invoices_curp_alumno_check", sql`(curp_alumno IS NULL) OR ((curp_alumno)::text ~ '^[A-Z][AEIOUX][A-Z]{2}[0-9]{6}[HMX][A-Z]{5}[0-9A-Z][0-9]$'::text)`),
 	check("invoices_forma_pago_check", sql`(forma_pago IS NULL) OR ((forma_pago)::text = ANY ((ARRAY['01'::character varying, '02'::character varying, '03'::character varying, '04'::character varying, '05'::character varying, '06'::character varying, '08'::character varying, '12'::character varying, '13'::character varying, '17'::character varying, '23'::character varying, '24'::character varying, '25'::character varying, '28'::character varying, '29'::character varying, '30'::character varying, '99'::character varying])::text[]))`),

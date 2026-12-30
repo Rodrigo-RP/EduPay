@@ -17,10 +17,9 @@ import { getInvoicingProvider, getInvoicingProviderStatus } from "../lib/invoici
 import { registerSatStatisticsRoute } from "./sat-statistics";
 import {
   ProviderAuthError,
-  ProviderValidationError,
   ProviderNetworkError,
-  ProviderStampError,
 } from "../lib/invoicing/invoicing-provider";
+import { listPaymentsWithoutCfdi, parsePaymentIds, stampPaymentBatch } from "../lib/invoicing/stamp-batch";
 import { enqueueAuditLog, type AuditLogPayload } from "../audit-retry";
 import {
   applyAutomaticRuleForStudent,
@@ -64,71 +63,62 @@ async function loadInvoicingConfig(campusId: number, tenantId?: number | null) {
 
 export function registerFiscalRoutes(app: Express): void {
 
-  // ── 1. Pendientes de timbrado (con campusId explícito) ───────────────────
-  app.get("/api/fiscal/pendientes-cfdi/:campusId", authenticateToken, async (req: any, res) => {
+  // ── 1 y 4. Pagos pendientes de timbrado (con y sin campusId en la URL) ───
+  // Solo pagos exitosos sin factura, una fila por pago (FIS-03, FIS-04).
+  const MES_VALIDO = /^\d{4}-(0[1-9]|1[0-2])$/;
+  const pendientesCfdi = (campusDeLaUrl: boolean) => async (req: any, res: any) => {
     try {
       if (!hasPermissionForUser(req.user, MODULES.FISCAL, ACTIONS.READ)) {
         return res.status(403).json({ message: "Sin permisos para acceder a información fiscal" });
       }
-       const campusId = parseInt(req.params.campusId) || req.user?.campus_id;
-       const tenantId = req.user?.tenant_id;
-       if (!await checkCampusAccess(campusId, req.user, res)) return;
-      const { mes } = req.query;
-       let filtroMes = "";
-       const params: any[] = [campusId, tenantId];
-      if (mes) {
-         filtroMes = ` AND TO_CHAR(${schoolDateSQL("p.created_at")}, 'YYYY-MM') = $3`;
-        params.push(mes as string);
+      const tenantId = req.user?.tenant_id;
+      const campusId = campusDeLaUrl
+        ? (parseInt(req.params.campusId) || req.user?.campus_id)
+        : req.user?.campus_id;
+      const permitido = campusDeLaUrl
+        ? await checkCampusAccess(campusId, req.user, res)
+        : await checkCampusTenant(campusId, tenantId, res);
+      if (!permitido) return;
+      const mes = req.query.mes;
+      if (mes !== undefined && !(typeof mes === "string" && MES_VALIDO.test(mes))) {
+        return res.status(400).json({ message: "mes debe tener el formato AAAA-MM" });
       }
-      const rows = await pool.query(`
-        SELECT p.id, p.monto_centavos, p.created_at,
-          CONCAT(s.nombres, ' ', s.apellido_paterno) AS estudiante,
-          g.email, g.nombres AS guardian_nombre
-        FROM payments p
-        JOIN charges ch ON ch.id = p.charge_id
-        JOIN students s ON s.id = ch.student_id
-        LEFT JOIN student_guardian sg ON sg.student_id = s.id
-        LEFT JOIN guardians g ON g.id = sg.guardian_id
-        LEFT JOIN invoices i ON i.payment_id = p.id
-         WHERE s.campus_id = $1 AND s.tenant_id = $2
-           AND p.tenant_id = $2 AND ch.tenant_id = $2
-           AND i.id IS NULL${filtroMes}
-        ORDER BY p.created_at DESC LIMIT 500
-      `, params);
-      res.json({ pagos: rows.rows, total: (rows.rows as any[]).length });
+      res.json(await listPaymentsWithoutCfdi(pool, Number(campusId), Number(tenantId), mes as string | undefined));
     } catch (error: any) {
       res.status(500).json({ message: "Error interno del servidor" });
     }
-  });
+  };
+  app.get("/api/fiscal/pendientes-cfdi/:campusId", authenticateToken, pendientesCfdi(true));
 
   // ── 2. Timbrar lote — requiere adaptador concreto configurado ────────────
   //
-  // CAMBIO vs. stub anterior: ya NO genera UUIDs 'DEMO-...' simulados.
-  // Falla honestamente con 503 hasta que exista un adaptador real.
+  // No genera UUIDs simulados: falla con 503 si el campus no tiene PAC activo.
+  // La lógica por pago (candado, factura previa, pago exitoso, datos IEDU, INSERT
+  // sin ON CONFLICT) vive en lib/invoicing/stamp-batch.ts.
   app.post("/api/fiscal/timbrar-lote", authenticateToken, async (req, res) => {
     try {
       if (!hasPermissionForUser((req as any).user, MODULES.FISCAL, ACTIONS.CONFIGURE)) {
         return res.status(403).json({ message: "Sin permisos para ejecutar operaciones fiscales" });
       }
-       const campusId = (req as any).user?.campus_id;
-       const tenantId = (req as any).user?.tenant_id;
-       if (!await checkCampusTenant(campusId, tenantId, res)) return;
-      const { payment_ids } = req.body;
-      if (!Array.isArray(payment_ids) || payment_ids.length === 0) {
-        return res.status(400).json({ message: "No hay pagos seleccionados" });
+      const campusId = (req as any).user?.campus_id;
+      const tenantId = (req as any).user?.tenant_id;
+      if (!await checkCampusTenant(campusId, tenantId, res)) return;
+      const parsed = parsePaymentIds(req.body?.payment_ids);
+      if (!parsed.ok) {
+        return res.status(400).json({ message: parsed.message });
       }
 
       // Verificar que el campus tiene configuración de timbrado activa
-       const config = await loadInvoicingConfig(campusId, tenantId);
+      const config = await loadInvoicingConfig(campusId, tenantId);
       if (!config || config.estado !== 'activo' || !config.organizacion_id) {
         return res.status(503).json({ message: MSG_SIN_CONFIG, code: 'CAMPUS_SIN_CONFIGURAR' });
       }
-       if (config.ambiente !== 'sandbox') {
-         return res.status(503).json({
-           message: "El timbrado en producción permanece desactivado. Este flujo sólo admite configuración sandbox.",
-           code: 'SANDBOX_ONLY',
-         });
-       }
+      if (config.ambiente !== 'sandbox') {
+        return res.status(503).json({
+          message: "El timbrado en producción permanece desactivado. Este flujo sólo admite configuración sandbox.",
+          code: 'SANDBOX_ONLY',
+        });
+      }
 
       // Intentar obtener el adaptador — falla hasta que exista implementación real
       let provider;
@@ -138,94 +128,43 @@ export function registerFiscalRoutes(app: Express): void {
         return res.status(503).json({ message: MSG_SIN_ADAPTADOR, code: 'PROVIDER_NOT_CONFIGURED', detail: err.message });
       }
 
-      let timbrados = 0; let errores = 0;
-      const resultados: any[] = [];
+      const lote = await stampPaymentBatch({
+        db: pool,
+        provider,
+        config: { organizacion_id: config.organizacion_id, uso_cfdi_default: config.uso_cfdi_default },
+        campusId: Number(campusId),
+        tenantId: Number(tenantId),
+        paymentIds: parsed.ids,
+      });
 
-      for (const pid of payment_ids) {
-        try {
-          // Verificar que el pago pertenece al campus del JWT
-          const pRows = await pool.query(
-             `SELECT p.id, p.monto_centavos, s.curp AS curp_alumno,
-                    s.nivel_educativo, g.rfc AS rfc_receptor, g.nombres AS nombre_receptor,
-                    ii.cct, ii.rvoe, s.nivel_educativo AS nivel_edu_alumno
-             FROM payments p
-             JOIN charges c ON c.id = p.charge_id
-             JOIN students s ON s.id = c.student_id
-             LEFT JOIN student_guardian sg ON sg.student_id = s.id
-             LEFT JOIN guardians g ON g.id = sg.guardian_id
-             LEFT JOIN institutional_info ii ON ii.campus_id = s.campus_id
-               AND ii.seccion_educativa = UPPER(SPLIT_PART(s.nivel_escolar,' ',1))
-             WHERE p.id = $1
-               AND s.campus_id = $2
-               AND p.tenant_id = $3
-               AND c.tenant_id = $3
-               AND s.tenant_id = $3`,
-             [pid, campusId, tenantId],
-          );
+      // Auditoría del lote (fuera de transacción, ADR-001). Solo ids y conteos, sin datos personales.
+      const motivos: Record<string, number> = {};
+      for (const r of lote.resultados) if (r.motivo) motivos[r.motivo] = (motivos[r.motivo] || 0) + 1;
+      const auditPayload: AuditLogPayload = {
+        tenant_id:   tenantId,
+        user_id:     (req as any).user?.id ?? null,
+        action:      'cfdi_timbrar_lote',
+        entity_type: 'campus_invoicing_config',
+        entity_id:   campusId,
+        metadata: {
+          campus_id: campusId,
+          ambiente: config.ambiente,
+          total: lote.total,
+          timbrados: lote.timbrados,
+          errores: lote.errores,
+          motivos,
+          payment_ids: parsed.ids,
+          uuids: lote.resultados.filter(r => r.uuid).map(r => r.uuid),
+        },
+      };
+      pool.query(
+        `INSERT INTO audit_log (tenant_id, user_id, action, entity_type, entity_id, metadata)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [tenantId, (req as any).user?.id ?? null, auditPayload.action,
+         auditPayload.entity_type, auditPayload.entity_id, JSON.stringify(auditPayload.metadata)],
+      ).catch((err) => enqueueAuditLog(auditPayload, err));
 
-          if ((pRows.rows as any[]).length === 0) {
-            errores++;
-            resultados.push({ payment_id: pid, status: 'error', motivo: 'pago_no_encontrado' });
-            continue;
-          }
-
-          const pago = pRows.rows[0] as any;
-
-          // Validar campos IEDU obligatorios antes de llamar al proveedor
-          if (!pago.curp_alumno || !pago.nivel_edu_alumno) {
-            errores++;
-            resultados.push({ payment_id: pid, status: 'error', motivo: 'datos_iedu_incompletos' });
-            continue;
-          }
-
-          const cfdiInput = {
-            rfc_receptor:            pago.rfc_receptor || 'XAXX010101000',
-            nombre_receptor:         pago.nombre_receptor || 'Público en General',
-            uso_cfdi:                config.uso_cfdi_default,
-            regimen_fiscal_receptor: '605',
-            forma_pago:              '01',
-            metodo_pago:             'PUE' as const,
-            monto_centavos:          Number(pago.monto_centavos),
-            concepto_descripcion:    'Servicios de educación',
-            clave_prod_serv:         pago.nivel_edu_alumno === 'Bachillerato o su equivalente' ? '86121600' : '86121500',
-            clave_unidad:            'E48',
-            curp_alumno:             pago.curp_alumno,
-            nivel_educativo:         pago.nivel_edu_alumno,
-            aut_rvoe:                pago.rvoe || pago.cct || '',
-            payment_id:              Number(pid),
-          };
-
-          const result = await provider.timbrar(config.organizacion_id, cfdiInput);
-
-          await pool.query(
-            `INSERT INTO invoices (payment_id, uuid_cfdi, xml_content, pdf_base64, estado, tenant_id)
-             VALUES ($1, $2, $3, $4, 'emitido', $5)
-             ON CONFLICT (payment_id) DO UPDATE
-               SET uuid_cfdi = EXCLUDED.uuid_cfdi,
-                   xml_content = EXCLUDED.xml_content,
-                   pdf_base64 = EXCLUDED.pdf_base64,
-                   estado = 'emitido',
-                   updated_at = now()`,
-            [pid, result.uuid, result.xml_content, result.pdf_base64,
-             (req as any).user?.tenant_id ?? null],
-          );
-
-          timbrados++;
-          resultados.push({ payment_id: pid, uuid: result.uuid, status: 'ok' });
-
-        } catch (err: any) {
-          errores++;
-          resultados.push({
-            payment_id: pid, status: 'error',
-            motivo: err instanceof ProviderValidationError ? 'datos_invalidos'
-                  : err instanceof ProviderStampError      ? 'error_sat'
-                  : err instanceof ProviderNetworkError    ? 'error_red'
-                  : 'error_interno',
-          });
-        }
-      }
-
-      res.json({ timbrados, errores, total: payment_ids.length, resultados });
+      res.json(lote);
     } catch (error: any) {
       res.status(500).json({ message: "Error interno del servidor" });
     }
@@ -252,37 +191,7 @@ export function registerFiscalRoutes(app: Express): void {
     } catch (error: any) { res.status(500).json({ message: "Error interno del servidor" }); }
   });
 
-  // ── 4. Pendientes sin campusId (usa campus del JWT) ──────────────────────
-  app.get("/api/fiscal/pendientes-cfdi", authenticateToken, async (req, res) => {
-    try {
-      if (!hasPermissionForUser((req as any).user, MODULES.FISCAL, ACTIONS.READ)) {
-        return res.status(403).json({ message: "Sin permisos para acceder a información fiscal" });
-      }
-      const campusId = (req as any).user?.campus_id;
-      const tenantId = (req as any).user?.tenant_id;
-      if (!await checkCampusTenant(campusId, tenantId, res)) return;
-      const { mes } = req.query;
-      let filtroMes = "";
-      const params: any[] = [campusId, tenantId];
-      if (mes) { filtroMes = ` AND TO_CHAR(${schoolDateSQL("p.created_at")}, 'YYYY-MM') = $3`; params.push(mes as string); }
-      const rows = await pool.query(`
-        SELECT p.id, p.monto_centavos, p.created_at,
-          CONCAT(s.nombres, ' ', s.apellido_paterno) AS estudiante,
-          g.email, g.nombres AS guardian_nombre
-        FROM payments p
-        JOIN charges ch ON ch.id = p.charge_id
-        JOIN students s ON s.id = ch.student_id
-        LEFT JOIN student_guardian sg ON sg.student_id = s.id
-        LEFT JOIN guardians g ON g.id = sg.guardian_id
-        LEFT JOIN invoices i ON i.payment_id = p.id
-        WHERE s.campus_id = $1 AND s.tenant_id = $2
-          AND p.tenant_id = $2 AND ch.tenant_id = $2
-          AND i.id IS NULL${filtroMes}
-        ORDER BY p.created_at DESC LIMIT 500
-      `, params);
-      res.json({ pagos: rows.rows, total: (rows.rows as any[]).length });
-    } catch (error: any) { res.status(500).json({ message: "Error interno del servidor" }); }
-  });
+  app.get("/api/fiscal/pendientes-cfdi", authenticateToken, pendientesCfdi(false));
 
   // ── 5. Estadísticas CFDI ─────────────────────────────────────────────────
   app.get("/api/fiscal/estadisticas-cfdi", authenticateToken, async (req, res) => {
@@ -295,7 +204,7 @@ export function registerFiscalRoutes(app: Express): void {
        if (!await checkCampusTenant(campusId, tenantId, res)) return;
       const [emitidosRows, pendientesRows, canceladosRows] = await Promise.all([
          pool.query(`SELECT COUNT(*) as cnt, COALESCE(SUM(p.monto_centavos),0) as monto FROM invoices i JOIN payments p ON p.id=i.payment_id JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND s.tenant_id=$2 AND p.tenant_id=$2 AND c.tenant_id=$2 AND i.estado='emitido'`, [campusId, tenantId]),
-         pool.query(`SELECT COUNT(*) as cnt FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id LEFT JOIN invoices i ON i.payment_id=p.id WHERE s.campus_id=$1 AND s.tenant_id=$2 AND p.tenant_id=$2 AND c.tenant_id=$2 AND i.id IS NULL`, [campusId, tenantId]),
+         pool.query(`SELECT COUNT(*) as cnt FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id LEFT JOIN invoices i ON i.payment_id=p.id WHERE s.campus_id=$1 AND s.tenant_id=$2 AND p.tenant_id=$2 AND c.tenant_id=$2 AND p.estado='exitoso' AND i.id IS NULL`, [campusId, tenantId]),
          pool.query(`SELECT COUNT(*) as cnt FROM invoices i JOIN payments p ON p.id=i.payment_id JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND s.tenant_id=$2 AND p.tenant_id=$2 AND c.tenant_id=$2 AND i.estado='cancelado'`, [campusId, tenantId]),
       ]);
       res.json({
@@ -394,10 +303,10 @@ export function registerFiscalRoutes(app: Express): void {
           return res.status(400).json({ message: "Se requieren los archivos .cer y .key del CSD" });
         }
         // Validar extensiones por nombre de archivo original
-        if (!cerFile.originalname.endsWith('.cer')) {
+        if (!cerFile.originalname.toLowerCase().endsWith('.cer')) {
           return res.status(400).json({ message: "El campo 'cer' debe ser un archivo .cer" });
         }
-        if (!keyFile.originalname.endsWith('.key')) {
+        if (!keyFile.originalname.toLowerCase().endsWith('.key')) {
           return res.status(400).json({ message: "El campo 'key' debe ser un archivo .key" });
         }
 
@@ -426,7 +335,7 @@ export function registerFiscalRoutes(app: Express): void {
 
         let resultado;
         try {
-          resultado = await provider.registrarOrganizacion(cerBuf, keyBuf, password.trim());
+          resultado = await provider.registrarOrganizacion(cerBuf, keyBuf, password);
         } catch (err: any) {
           // Descartar antes de retornar error
           cerBuf = null; keyBuf = null;
@@ -526,7 +435,7 @@ export function registerFiscalRoutes(app: Express): void {
       if (!config) {
         return res.json({
           pac: null, estado: 'sin_configurar', ambiente: null,
-          timbres_disponibles: 0, timbres_usados: 0, organizacion_id: null,
+          timbres_disponibles: null, timbres_usados: null, organizacion_id: null,
         });
       }
       res.json({

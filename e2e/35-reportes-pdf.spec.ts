@@ -74,7 +74,9 @@ for (const report of [
     await expect(page.getByRole("heading", { name: report.heading, exact: true })).toBeVisible();
     if (report.path === "/fiscal-contable") {
       await page.getByRole("tab", { name: "Contadores Externos", exact: true }).click();
-      await expect(page.getByText("Reportes contables disponibles", { exact: true })).toBeVisible();
+      // FIS-11: se retiró la tarjeta "Reportes contables disponibles" (siempre vacía); el módulo real es el generador.
+      await expect(page.getByText("Reportes para contadores externos", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Generar reporte para contador" })).toBeEnabled();
     }
   });
 }

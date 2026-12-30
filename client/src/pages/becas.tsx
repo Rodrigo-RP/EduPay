@@ -19,22 +19,73 @@ import { Separator } from "@/components/ui/separator";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { createAuthenticatedRequest, handleAuthError } from "@/lib/authUtils";
+import { StudentCombobox } from "@/components/student-combobox";
 import { Gift, Percent, Users, Plus, Edit, Trash2, GraduationCap, DollarSign, Calculator, Zap, Target, Award, FileText, Building, Download, AlertTriangle, CheckCircle, XCircle, Clock, MoreVertical, Upload, FileSpreadsheet, Eye } from "lucide-react";
+
+/** Texto de un error de `apiRequest` ("403: {json}") listo para mostrar. */
+const mensajeDeError = (error: unknown, fallback: string) => {
+  const raw = String((error as { message?: unknown } | null)?.message ?? "").replace(/^\d+:\s*/, "");
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.message === "string" && parsed.message) return parsed.message;
+  } catch { /* texto plano */ }
+  return raw || fallback;
+};
+
+const pesos = (centavos: number) =>
+  new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(centavos / 100);
+
+const normalizar = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+/** Celda CSV: comillas dobles escapadas y prefijo ' si empieza como fórmula de hoja de cálculo. */
+const celdaCsv = (valor: unknown) => {
+  const texto = String(valor ?? "");
+  const seguro = typeof valor !== "number" && /^[=+\-@]/.test(texto) ? `'${texto}` : texto;
+  return /[",\r\n]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;
+};
+
+/** Descarga un CSV real (UTF-8 con BOM para que Excel lea los acentos). */
+const descargarCsv = (nombreArchivo: string, filas: unknown[][]) => {
+  const contenido = "\uFEFF" + filas.map((fila) => fila.map(celdaCsv).join(",")).join("\r\n");
+  const blob = new Blob([contenido], { type: "text/csv;charset=utf-8" });
+  const url = window.URL.createObjectURL(blob);
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = nombreArchivo;
+  enlace.click();
+  window.URL.revokeObjectURL(url);
+};
+
+/** "2026-08-01T00:00:00.000Z" o "2026-08-01" → "01/08/2026". */
+const fechaCorta = (valor: unknown) => {
+  const [anio, mes, dia] = String(valor ?? "").slice(0, 10).split("-");
+  return anio && mes && dia ? `${dia}/${mes}/${anio}` : "—";
+};
+
+/** Estado de una asignación para la lista: la vigencia pesa tanto como la suspensión manual. */
+const estadoDeAsignacion = (beca: any): "Activa" | "Suspendida" | "Vencida" | "Por iniciar" => {
+  if (beca.estado === "suspendida") return "Suspendida";
+  if (beca.vigente) return "Activa";
+  const inicio = String(beca.vigencia_inicio || "").slice(0, 10);
+  return inicio && inicio > schoolDate() ? "Por iniciar" : "Vencida";
+};
 
 // ── Motor de Becas Automáticas ────────────────────────────────────────────────
 function BecasReglaAuto() {
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const campusId = user?.campus_id || 1;
+  const campusId = user?.campus_id;
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ nombre: "", tipo: "hermanos", descuento_porcentaje: "", condicion_json: "", aplica_a: "todos" });
 
-  const { data: reglas, isLoading } = useQuery<any[]>({
+  const { data: reglas, isLoading, isError: reglasError, refetch: refetchReglas } = useQuery<any[]>({
     queryKey: ["/api/becas-auto/reglas", campusId],
+    enabled: Boolean(campusId),
   });
   const { data: alertas = [] } = useQuery<any[]>({
     queryKey: ["/api/becas-auto/alertas", campusId],
+    enabled: Boolean(campusId),
   });
 
   const crearRegla = useMutation({
@@ -45,12 +96,13 @@ function BecasReglaAuto() {
       setForm({ nombre: "", tipo: "hermanos", descuento_porcentaje: "", condicion_json: "", aplica_a: "todos" });
       queryClient.invalidateQueries({ queryKey: ["/api/becas-auto/reglas"] });
     },
-    onError: () => toast({ title: "Error al crear regla", variant: "destructive" }),
+    onError: (error: unknown) => toast({ title: "Error al crear regla", description: mensajeDeError(error, "No se pudo crear la regla."), variant: "destructive" }),
   });
 
   const eliminarRegla = useMutation({
     mutationFn: (id: number) => apiRequest(`/api/becas-auto/reglas/${id}`, { method: "DELETE", body: JSON.stringify({}) }),
     onSuccess: () => { toast({ title: "Regla eliminada" }); queryClient.invalidateQueries({ queryKey: ["/api/becas-auto/reglas"] }); },
+    onError: (error: unknown) => toast({ title: "No se pudo eliminar la regla", description: mensajeDeError(error, "Intenta de nuevo."), variant: "destructive" }),
   });
 
   const ejecutarBecas = useMutation({
@@ -62,6 +114,7 @@ function BecasReglaAuto() {
         description: r?.mensaje || "Becas automáticas procesadas",
       });
     },
+    onError: (error: unknown) => toast({ title: "No se pudo ejecutar el motor", description: mensajeDeError(error, "Intenta de nuevo."), variant: "destructive" }),
   });
 
   const TIPOS: Record<string, { label: string; desc: string; icon: string }> = {
@@ -180,6 +233,12 @@ function BecasReglaAuto() {
         <div className="flex items-center justify-center py-10">
           <div className="animate-spin w-6 h-6 border-4 border-green-600 border-t-transparent rounded-full" />
         </div>
+      ) : reglasError ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>No se pudieron cargar las reglas automáticas.</span>
+          <Button size="sm" variant="outline" onClick={() => refetchReglas()}>Reintentar</Button>
+        </div>
       ) : (reglas || []).length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center text-slate-500">
@@ -231,10 +290,10 @@ export default function Becas() {
   const [selectedTab, setSelectedTab] = useState("becas");
   const [showAsignarModal, setShowAsignarModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [showDocumentModal, setShowDocumentModal] = useState(false);
   const [showStudentsModal, setShowStudentsModal] = useState(false);
   const [selectedBeca, setSelectedBeca] = useState<any>(null);
-  const [selectedEstudiante, setSelectedEstudiante] = useState<any>(null);
+  const [busquedaAsignaciones, setBusquedaAsignaciones] = useState("");
+  const [filtroEstado, setFiltroEstado] = useState("todos");
   const [editingType, setEditingType] = useState<any>(null);
   const [statusChange, setStatusChange] = useState<{ assignment: any; estado: "activa" | "suspendida" } | null>(null);
   const [statusReason, setStatusReason] = useState("");
@@ -268,11 +327,11 @@ export default function Becas() {
     queryKey: ["/api/scholarships", campusId],
     enabled: Boolean(campusId),
   });
-  const { data: scholarshipTypes = [] } = useQuery<any[]>({
+  const { data: scholarshipTypes = [], isError: typesError, refetch: refetchTypes } = useQuery<any[]>({
     queryKey: ["/api/admin/scholarship-types", campusId],
     enabled: Boolean(campusId),
   });
-  const { data: students = [], isLoading: studentsLoading } = useQuery<any[]>({
+  const { data: students = [], isLoading: studentsLoading, isError: studentsError, refetch: refetchStudents } = useQuery<any[]>({
     queryKey: ["/api/admin/students", campusId],
     enabled: Boolean(campusId),
   });
@@ -523,14 +582,20 @@ export default function Becas() {
         body: formData,
       });
 
-      const results = await response.json();
+      const results = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(results?.message || `El servidor rechazó el archivo (${response.status}).`);
+      }
       setImportResults(results);
       setShowImportResults(true);
       setImportProgress(100);
+      refreshScholarshipData();
 
+      const fallidas = Number(results.failed || 0);
       toast({
-        title: "Importación completada",
-        description: `Se procesaron ${results.successful} asignaciones exitosamente.`,
+        title: fallidas > 0 ? "Importación con errores" : "Importación completada",
+        description: `${Number(results.successful || 0)} asignaciones guardadas${fallidas > 0 ? ` y ${fallidas} con error; revisa el detalle abajo.` : "."}`,
+        variant: fallidas > 0 ? "destructive" : undefined,
       });
     } catch (error: any) {
       if (error.message.includes('sesión')) {
@@ -545,7 +610,7 @@ export default function Becas() {
       } else {
         toast({
           title: "Error en importación",
-          description: "No se pudo procesar el archivo. Verifica el formato y datos.",
+          description: error?.message || "No se pudo procesar el archivo. Verifica el formato y datos.",
           variant: "destructive",
         });
       }
@@ -559,122 +624,6 @@ export default function Becas() {
     setImportProgress(0);
   };
 
-  // Sistema de gestión administrativa de becas y descuentos
-  const becasYDescuentosMock = [
-    {
-      id: 1,
-      nombre: "Beca USEBEQ",
-      categoria: "usebeq",
-      tipo: "manual",
-      descripcion: "Beca de la Unidad de Servicios para la Educación Básica en el Estado de Querétaro",
-      porcentaje_max: 100,
-      estudiantes_aplicados: 15,
-      monto_total_descuento: 3200000, // $32,000 MXN
-      asignacion: "Manual por área académica",
-      documentos_requeridos: ["Estudio socioeconómico", "Comprobante de ingresos", "Carta solicitud"],
-      vigencia: "2026-2027",
-      activa: true
-    },
-    {
-      id: 2,
-      nombre: "Descuento por Hermanos",
-      categoria: "familiar",
-      tipo: "automatico",
-      descripcion: "Descuento automático aplicado cuando hay múltiples hermanos inscritos",
-      porcentaje_max: 40,
-      estudiantes_aplicados: 22,
-      monto_total_descuento: 1950000, // $19,500 MXN
-      asignacion: "Automático al detectar hermanos en sistema",
-      criterios: "2 hermanos: 20%, 3 hermanos: 30%, 4+ hermanos: 40%",
-      vigencia: "2026-2027",
-      activa: true
-    },
-    {
-      id: 3,
-      nombre: "Beca por Convenio Empresarial",
-      categoria: "convenio",
-      tipo: "manual",
-      descripcion: "Becas otorgadas por convenios con empresas patrocinadoras",
-      porcentaje_max: 75,
-      estudiantes_aplicados: 8,
-      monto_total_descuento: 1800000, // $18,000 MXN
-      asignacion: "Manual según convenio vigente",
-      empresas_convenio: ["Grupo Industrial SA", "Tech Solutions", "Comercial del Norte"],
-      vigencia: "2026-2027",
-      activa: true
-    },
-    {
-      id: 4,
-      nombre: "Beca por Mérito Deportivo",
-      categoria: "deportiva",
-      tipo: "manual",
-      descripcion: "Reconocimiento a estudiantes destacados en actividades deportivas",
-      porcentaje_max: 50,
-      estudiantes_aplicados: 6,
-      monto_total_descuento: 720000, // $7,200 MXN
-      asignacion: "Manual por coordinación deportiva",
-      documentos_requeridos: ["Constancia participación", "Resultados competencias"],
-      vigencia: "2026-2027",
-      activa: true
-    },
-    {
-      id: 5,
-      nombre: "Beca Cultural y Artística",
-      categoria: "cultural",
-      tipo: "manual",
-      descripcion: "Apoyo a estudiantes con talento en actividades culturales y artísticas",
-      porcentaje_max: 45,
-      estudiantes_aplicados: 4,
-      monto_total_descuento: 540000, // $5,400 MXN
-      asignacion: "Manual por área cultural",
-      documentos_requeridos: ["Portfolio artístico", "Carta recomendación"],
-      vigencia: "2026-2027",
-      activa: true
-    },
-    {
-      id: 6,
-      nombre: "Descuento Empleados",
-      categoria: "empleado",
-      tipo: "automatico",
-      descripcion: "Descuento especial para hijos de empleados de la institución",
-      porcentaje_max: 60,
-      estudiantes_aplicados: 12,
-      monto_total_descuento: 2400000, // $24,000 MXN
-      asignacion: "Automático al verificar relación laboral",
-      criterios: "Personal administrativo: 30%, Docentes: 50%, Directivos: 60%",
-      vigencia: "2026-2027",
-      activa: true
-    },
-    {
-      id: 7,
-      nombre: "Descuento Cantidad Fija - Básico",
-      categoria: "cantidad_fija",
-      tipo: "manual",
-      descripcion: "Descuento de cantidad fija para casos especiales",
-      monto_fijo: 150000, // $1,500 MXN fijos
-      estudiantes_aplicados: 8,
-      monto_total_descuento: 1200000, // $12,000 MXN total (8 × $1,500)
-      asignacion: "Manual por área administrativa",
-      beneficios: "$1,500 pesos fijos descontados mensualmente",
-      vigencia: "2026-2027",
-      activa: true
-    },
-    {
-      id: 8,
-      nombre: "Descuento Cantidad Fija - Premium",
-      categoria: "cantidad_fija",
-      tipo: "manual",
-      descripcion: "Descuento premium de cantidad fija para beneficiarios especiales",
-      monto_fijo: 250000, // $2,500 MXN fijos
-      estudiantes_aplicados: 3,
-      monto_total_descuento: 750000, // $7,500 MXN total (3 × $2,500)
-      asignacion: "Manual por dirección académica",
-      beneficios: "$2,500 pesos fijos descontados mensualmente",
-      vigencia: "2026-2027",
-      activa: true
-    }
-  ];
-
   // `vigente` se calcula en el backend con la misma regla que usa el asistente.
   // Las suspendidas permanecen en pantalla, pero no cuentan como activas.
   const becasVigentes = scholarshipAssignments.filter(
@@ -686,10 +635,9 @@ export default function Becas() {
     id: beca.id,
     nombre_completo: beca.alumno,
     grado: [beca.nivel_escolar, beca.grado, beca.grupo].filter(Boolean).join(" · "),
-    hermanos_inscritos: 0,
     tipo_solicitud: beca.tipo_nombre || "Beca sin tipo",
     porcentaje_asignado: Number(beca.porcentaje_aplicado || 0),
-    estado: beca.estado === "suspendida" ? "Suspendida" : "Activa",
+    estado: estadoDeAsignacion(beca),
     fecha_asignacion: beca.vigencia_inicio,
     observaciones: beca.observaciones || "Asignación vigente",
     vigencia_fin: beca.vigencia_fin,
@@ -704,7 +652,7 @@ export default function Becas() {
       grupo: beca.grupo || "",
       porcentaje_asignado: Number(beca.porcentaje_aplicado || 0),
       estado: "Activa",
-      monto_mensual_descuento: Number(beca.monto_descuento_centavos || 0),
+      ahorro_ciclo_centavos: Number(beca.monto_descuento_centavos || 0),
     };
     const actual = becasAgrupadas.get(key) ?? {
       id: beca.scholarship_type_id ?? beca.id,
@@ -750,7 +698,10 @@ export default function Becas() {
         id: assignment.id,
         nombre_completo: assignment.alumno,
         grado: assignment.grado || assignment.nivel_escolar || "Sin grado",
+        grupo: assignment.grupo || "",
         porcentaje_asignado: Number(assignment.porcentaje_aplicado || 0),
+        estado: "Activa",
+        ahorro_ciclo_centavos: Number(assignment.monto_descuento_centavos || 0),
       })),
       monto_total_descuento: activeAssignments.reduce(
         (sum, assignment) => sum + Number(assignment.monto_descuento_centavos || 0),
@@ -764,7 +715,11 @@ export default function Becas() {
       raw: type,
     };
   });
-  const totalTiposBecas = tiposCatalogo.length;
+  const totalTiposBecas = tiposCatalogo.filter((tipo) => tipo.activa).length;
+  const cicloAhorro: string = scholarshipAssignments[0]?.ciclo_ahorro ?? "";
+  const asignacionesFiltradas = estudiantesParaBecas.filter((e) =>
+    (filtroEstado === "todos" || e.estado === filtroEstado)
+    && (!busquedaAsignaciones.trim() || normalizar(e.nombre_completo || "").includes(normalizar(busquedaAsignaciones))));
   const totalEstudiantesBeneficiados = new Set(
     becasVigentes.map((beca) => Number(beca.student_id)),
   ).size;
@@ -806,116 +761,20 @@ export default function Becas() {
     setShowAddModal(true);
   };
 
-  const handleViewDocuments = (estudiante: any) => {
-    setSelectedEstudiante(estudiante);
-    setShowDocumentModal(true);
-  };
-
-  const handleGenerateReport = (formato: 'excel' | 'pdf' | 'word') => {
-    const reportData = {
-      fecha: new Date().toLocaleDateString(),
-      tipos_becas: totalTiposBecas,
-      estudiantes_beneficiados: totalEstudiantesBeneficiados,
-      monto_total: montoTotalDescuentos / 100,
-      promedio_descuento: promedioDescuento.toFixed(1)
-    };
-
-    // Simular descarga de reporte
-    const fileName = `reporte_becas_${new Date().toISOString().split('T')[0]}.${formato}`;
-    
-    if (formato === 'excel') {
-      // Crear contenido CSV para simular Excel
-      const csvContent = [
-        'Tipo de Beca,Estudiantes,Monto Total,Porcentaje Max',
-        ...becasYDescuentos.map(b => `${b.nombre},${b.estudiantes_aplicados},${b.monto_total_descuento/100},${b.porcentaje_max}%`)
-      ].join('\n');
-      
-      const blob = new Blob([csvContent], { type: 'text/csv' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName.replace('.excel', '.csv');
-      a.click();
-      window.URL.revokeObjectURL(url);
-    } else {
-      // Para PDF y Word, crear contenido de texto
-      const content = `
-REPORTE DE BECAS Y DESCUENTOS
-Fecha: ${reportData.fecha}
-
-RESUMEN EJECUTIVO:
-- Tipos de becas activas: ${reportData.tipos_becas}
-- Estudiantes beneficiados: ${reportData.estudiantes_beneficiados}
-- Monto total de descuentos: $${reportData.monto_total.toLocaleString()}
-- Promedio de descuento: ${reportData.promedio_descuento}%
-
-DETALLE POR TIPO DE BECA:
-${becasYDescuentos.map(b => `
-${b.nombre}:
-- Estudiantes: ${b.estudiantes_aplicados}
-- Monto: $${(b.monto_total_descuento/100).toLocaleString()}
-- Porcentaje máximo: ${b.porcentaje_max}%
-- Estado: ${b.activa ? 'Activa' : 'Inactiva'}
-`).join('')}
-      `;
-
-      const blob = new Blob([content], { type: 'text/plain' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName.replace(formato, 'txt');
-      a.click();
-      window.URL.revokeObjectURL(url);
-    }
-
-    toast({
-      title: "Reporte Generado",
-      description: `Reporte en formato ${formato.toUpperCase()} descargado exitosamente.`,
-    });
-  };
-
-  const handleCalculateTotal = () => {
-    const calculo = {
-      becas_activas: totalTiposBecas,
-      estudiantes_totales: totalEstudiantesBeneficiados,
-      ahorro_mensual: montoTotalDescuentos / 100,
-      ahorro_anual: (montoTotalDescuentos / 100) * 10, // 10 meses del ciclo escolar
-      beneficio_promedio: (montoTotalDescuentos / 100) / totalEstudiantesBeneficiados
-    };
-
-    toast({
-      title: "Cálculo Total Completado",
-      description: `Ahorro anual estimado: $${calculo.ahorro_anual.toLocaleString()} | Beneficio promedio por estudiante: $${calculo.beneficio_promedio.toLocaleString()}`,
-    });
-  };
-
-  const handleAuditAssignments = () => {
-    const auditResults = {
-      total_asignaciones: totalEstudiantesBeneficiados,
-      asignaciones_manuales: becasYDescuentos.filter(b => b.tipo === 'manual').reduce((sum, b) => sum + b.estudiantes_aplicados, 0),
-      asignaciones_automaticas: becasYDescuentos.filter(b => b.tipo === 'automatico').reduce((sum, b) => sum + b.estudiantes_aplicados, 0),
-      pendientes_revision: estudiantesParaBecas.filter(e => e.estado === 'Pendiente Renovación').length
-    };
-
-    toast({
-      title: "Auditoría Completada",
-      description: `${auditResults.total_asignaciones} asignaciones revisadas. ${auditResults.pendientes_revision} requieren atención.`,
-    });
-  };
-
-  const handleManualAssignment = () => {
-    setShowAsignarModal(true);
-    toast({
-      title: "Asignación Manual Activada",
-      description: "Selecciona estudiantes para asignar becas manualmente caso por caso.",
-    });
-  };
-
-  const handleActivateAllBecas = () => {
-    toast({
-      title: "Asignaciones vigentes mostradas",
-      description: "La información se consulta directamente de las becas vigentes. Para cambiar una asignación usa el flujo de alta o edición correspondiente.",
-    });
+  /** CSV real del reporte: una fila por tipo de beca con las mismas cifras que se ven en pantalla. */
+  const handleDescargarReporte = () => {
+    descargarCsv(`reporte_becas_${cicloAhorro || "ciclo"}_${schoolDate()}.csv`, [
+      ["Tipo de beca", "Categoría", "Estado del tipo", "Alumnos con beca vigente", `Ahorro del ciclo ${cicloAhorro} (MXN)`, "Descuento máximo (%)"],
+      ...tiposCatalogo.map((tipo) => [
+        tipo.nombre,
+        tipo.categoria,
+        tipo.activa ? "Activo" : "Inactivo",
+        tipo.estudiantes_aplicados,
+        (tipo.monto_total_descuento / 100).toFixed(2),
+        tipo.porcentaje_max,
+      ]),
+    ]);
+    toast({ title: "Reporte descargado", description: "Archivo CSV con una fila por tipo de beca." });
   };
 
   const handleViewStudents = (beca: any) => {
@@ -957,28 +816,20 @@ ${b.nombre}:
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <Label htmlFor="estudiante">Estudiante</Label>
-                      <Select
+                      <StudentCombobox
+                        id="estudiante"
+                        students={students}
                         value={manualAssignment.studentId}
-                        onValueChange={(studentId) => {
+                        onChange={(studentId) => {
                           setAssignmentResult(null);
                           setManualAssignment((current) => ({ ...current, studentId }));
                         }}
-                      >
-                        <SelectTrigger id="estudiante">
-                          <SelectValue placeholder={studentsLoading ? "Cargando alumnos..." : "Buscar estudiante..."} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {students.map((student: any) => (
-                            <SelectItem key={student.id} value={String(student.id)}>
-                              {student.nombre_completo || `${student.nombre || ""} ${student.apellido || ""}`.trim() || `Alumno #${student.id}`}
-                              {student.grado ? ` — ${student.grado}` : ""}
-                            </SelectItem>
-                          ))}
-                          {!studentsLoading && students.length === 0 && (
-                            <SelectItem value="sin-alumnos" disabled>No hay alumnos en este campus</SelectItem>
-                          )}
-                        </SelectContent>
-                      </Select>
+                        placeholder="Buscar estudiante..."
+                        emptyText="No hay alumnos en este campus"
+                        testIdPrefix="beca-alumno"
+                        isLoading={studentsLoading}
+                        errorText={studentsError ? "No se pudo cargar la lista de alumnos" : undefined}
+                      />
                     </div>
                     <div>
                       <Label htmlFor="tipo_beca">Tipo de Beca</Label>
@@ -1393,16 +1244,29 @@ ${b.nombre}:
         </div>
       </div>
 
+      {(typesError || studentsError) && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>
+            No se pudo cargar {typesError && studentsError ? "los tipos de beca ni la lista de alumnos" : typesError ? "el catálogo de tipos de beca" : "la lista de alumnos"}.
+            Sin esos datos no se puede asignar ni editar becas.
+          </span>
+          <Button size="sm" variant="outline" onClick={() => { if (typesError) void refetchTypes(); if (studentsError) void refetchStudents(); }}>
+            Reintentar
+          </Button>
+        </div>
+      )}
+
       {/* KPIs Dashboard */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Tipos de Becas</CardTitle>
+            <CardTitle className="text-sm font-medium">Tipos de Becas Activos</CardTitle>
             <Award className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{totalTiposBecas}</div>
-            <p className="text-xs text-muted-foreground">Activos en el sistema</p>
+            <p className="text-xs text-muted-foreground">Tipos activos del catálogo</p>
           </CardContent>
         </Card>
 
@@ -1413,18 +1277,18 @@ ${b.nombre}:
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{totalEstudiantesBeneficiados}</div>
-            <p className="text-xs text-muted-foreground">Con descuentos aplicados</p>
+            <p className="text-xs text-muted-foreground">Con una beca vigente</p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Ahorro Total</CardTitle>
+            <CardTitle className="text-sm font-medium">Ahorro del ciclo {cicloAhorro}</CardTitle>
             <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">${(montoTotalDescuentos / 100).toLocaleString()}</div>
-            <p className="text-xs text-muted-foreground">Descuentos otorgados</p>
+            <div className="text-2xl font-bold">{pesos(montoTotalDescuentos)}</div>
+            <p className="text-xs text-muted-foreground">Descuento en cargos ya emitidos del ciclo, becas vigentes</p>
           </CardContent>
         </Card>
 
@@ -1493,9 +1357,9 @@ ${b.nombre}:
                       <p className="text-lg font-semibold text-blue-600">{beca.estudiantes_aplicados}</p>
                     </div>
                     <div>
-                      <p className="text-sm font-medium">Ahorro Total</p>
+                      <p className="text-sm font-medium">Ahorro del ciclo</p>
                       <p className="text-lg font-semibold text-green-600">
-                        ${(beca.monto_total_descuento / 100).toLocaleString()}
+                        {pesos(beca.monto_total_descuento)}
                       </p>
                     </div>
                   </div>
@@ -1532,9 +1396,41 @@ ${b.nombre}:
         </TabsContent>
 
         <TabsContent value="estudiantes" className="space-y-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-[14rem]">
+              <Label htmlFor="becas-buscar">Buscar alumno</Label>
+              <Input
+                id="becas-buscar"
+                data-testid="becas-buscar"
+                value={busquedaAsignaciones}
+                onChange={(event) => setBusquedaAsignaciones(event.target.value)}
+                placeholder="Nombre del alumno"
+              />
+            </div>
+            <div className="w-48">
+              <Label htmlFor="becas-filtro-estado">Estado</Label>
+              <Select value={filtroEstado} onValueChange={setFiltroEstado}>
+                <SelectTrigger id="becas-filtro-estado"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos</SelectItem>
+                  <SelectItem value="Activa">Activas</SelectItem>
+                  <SelectItem value="Suspendida">Suspendidas</SelectItem>
+                  <SelectItem value="Vencida">Vencidas</SelectItem>
+                  <SelectItem value="Por iniciar">Por iniciar</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          {asignacionesFiltradas.length === 0 && (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              {estudiantesParaBecas.length === 0
+                ? "Todavía no hay becas asignadas a alumnos de este campus."
+                : "Ningún alumno coincide con la búsqueda o el estado elegido."}
+            </p>
+          )}
           <div className="grid gap-4">
-            {estudiantesParaBecas.map((estudiante) => (
-              <Card key={estudiante.id} className="hover:shadow-md transition-shadow">
+            {asignacionesFiltradas.map((estudiante) => (
+              <Card key={estudiante.id} className="hover:shadow-md transition-shadow" data-testid={`beca-asignacion-${estudiante.id}`}>
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <div>
@@ -1542,7 +1438,7 @@ ${b.nombre}:
                       <p className="text-sm text-muted-foreground">{estudiante.grado}</p>
                     </div>
                     <div className="flex items-center space-x-2">
-                      <Badge variant={estudiante.estado === "Activa" ? "default" : estudiante.estado === "Automática" ? "secondary" : "destructive"}>
+                      <Badge variant={estudiante.estado === "Activa" ? "default" : estudiante.estado === "Suspendida" ? "destructive" : "secondary"}>
                         {estudiante.estado}
                       </Badge>
                       <Badge variant="outline">
@@ -1559,11 +1455,11 @@ ${b.nombre}:
                     </div>
                     <div>
                       <p className="text-sm font-medium">Fecha Asignación</p>
-                      <p className="text-sm text-muted-foreground">{estudiante.fecha_asignacion}</p>
+                      <p className="text-sm text-muted-foreground">{fechaCorta(estudiante.fecha_asignacion)}</p>
                     </div>
                     <div>
-                      <p className="text-sm font-medium">Hermanos Inscritos</p>
-                      <p className="text-sm text-muted-foreground">{estudiante.hermanos_inscritos}</p>
+                      <p className="text-sm font-medium">Vigente hasta</p>
+                      <p className="text-sm text-muted-foreground">{estudiante.vigencia_fin ? fechaCorta(estudiante.vigencia_fin) : "Sin fecha de fin"}</p>
                     </div>
                   </div>
                   
@@ -1579,10 +1475,7 @@ ${b.nombre}:
                       <Edit className="h-4 w-4 mr-2" />
                       Modificar
                     </Button>
-                    <Button variant="outline" size="sm" onClick={() => handleViewDocuments(estudiante)}>
-                      <FileText className="h-4 w-4 mr-2" />
-                      Documentos
-                    </Button>
+                    {estudiante.estado !== "Vencida" && (
                     <Button
                       variant={estudiante.estado === "Suspendida" ? "default" : "destructive"}
                       size="sm"
@@ -1601,6 +1494,7 @@ ${b.nombre}:
                       )}
                       {estudiante.estado === "Suspendida" ? "Reactivar" : "Suspender"}
                     </Button>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -1621,7 +1515,7 @@ ${b.nombre}:
               </CardHeader>
               <CardContent className="space-y-4">
                 {becasYDescuentos.filter(b => b.activa).map((beca) => {
-                  const porcentajeDelTotal = (beca.estudiantes_aplicados / totalEstudiantesBeneficiados) * 100;
+                  const porcentajeDelTotal = totalEstudiantesBeneficiados > 0 ? (beca.estudiantes_aplicados / totalEstudiantesBeneficiados) * 100 : 0;
                   return (
                     <div key={beca.id} className="space-y-2">
                       <div className="flex justify-between text-sm">
@@ -1637,16 +1531,16 @@ ${b.nombre}:
 
             <Card>
               <CardHeader>
-                <CardTitle>Distribución de Beneficios ($)</CardTitle>
+                <CardTitle>Ahorro del ciclo por tipo de beca</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 {becasYDescuentos.filter(b => b.activa).map((beca) => {
-                  const porcentajeDelTotal = (beca.monto_total_descuento / montoTotalDescuentos) * 100;
+                  const porcentajeDelTotal = montoTotalDescuentos > 0 ? (beca.monto_total_descuento / montoTotalDescuentos) * 100 : 0;
                   return (
                     <div key={beca.id} className="space-y-2">
                       <div className="flex justify-between text-sm">
                         <span>{beca.categoria}</span>
-                        <span>${(beca.monto_total_descuento / 100).toLocaleString()}</span>
+                        <span>{pesos(beca.monto_total_descuento)}</span>
                       </div>
                       <Progress value={porcentajeDelTotal} className="h-2" />
                     </div>
@@ -1658,80 +1552,26 @@ ${b.nombre}:
 
           <Card>
             <CardHeader>
-              <CardTitle>Controles Administrativos</CardTitle>
+              <CardTitle>Reporte y resumen</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button className="h-20 flex flex-col items-center justify-center">
-                      <FileText className="h-6 w-6 mb-2" />
-                      Generar Reporte Mensual
-                      <Download className="h-3 w-3 mt-1" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent>
-                    <DropdownMenuItem onClick={() => handleGenerateReport('excel')}>
-                      <FileText className="h-4 w-4 mr-2" />
-                      Descargar Excel
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleGenerateReport('pdf')}>
-                      <FileText className="h-4 w-4 mr-2" />
-                      Descargar PDF
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleGenerateReport('word')}>
-                      <FileText className="h-4 w-4 mr-2" />
-                      Descargar Word
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                <Button 
-                  variant="outline" 
-                  className="h-20 flex flex-col items-center justify-center"
-                  onClick={handleCalculateTotal}
-                >
-                  <Calculator className="h-6 w-6 mb-2" />
-                  Calcular Ahorro Total
+              <div className="flex flex-wrap items-center gap-3">
+                <Button onClick={handleDescargarReporte} data-testid="becas-descargar-reporte">
+                  <Download className="h-4 w-4 mr-2" />
+                  Descargar reporte (CSV)
                 </Button>
-
-                <Button 
-                  variant="outline" 
-                  className="h-20 flex flex-col items-center justify-center"
-                  onClick={handleAuditAssignments}
-                >
-                  <Users className="h-6 w-6 mb-2" />
-                  Auditar Asignaciones
-                </Button>
-
-                <Button 
-                  variant="default" 
-                  className="h-20 flex flex-col items-center justify-center bg-green-600 hover:bg-green-700"
-                  onClick={handleActivateAllBecas}
-                >
-                  <CheckCircle className="h-6 w-6 mb-2" />
-                  ACTIVA
-                </Button>
-
-                <Button 
-                  variant="secondary" 
-                  className="h-20 flex flex-col items-center justify-center"
-                  onClick={handleManualAssignment}
-                >
-                  <Target className="h-6 w-6 mb-2" />
-                  Manual
-                </Button>
+                <p className="text-sm text-muted-foreground">
+                  Una fila por tipo de beca, con el ahorro del ciclo {cicloAhorro || "vigente"}.
+                </p>
               </div>
-
               <Separator />
-
               <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
                 <h4 className="font-medium text-blue-900 mb-2">Resumen del Sistema</h4>
                 <div className="text-sm text-blue-800 space-y-1">
-                  <p>• El sistema gestiona {totalTiposBecas} tipos diferentes de becas y descuentos</p>
-                  <p>• Actualmente beneficia a {totalEstudiantesBeneficiados} estudiantes</p>
-                  <p>• Ahorro total generado: ${(montoTotalDescuentos / 100).toLocaleString()} MXN</p>
-                  <p>• Asignación {becasYDescuentos.filter(b => b.tipo === "manual").length} manual + {becasYDescuentos.filter(b => b.tipo === "automatico").length} automática</p>
+                  <p>• Hay {totalTiposBecas} tipos de becas y descuentos activos</p>
+                  <p>• Actualmente benefician a {totalEstudiantesBeneficiados} estudiantes</p>
+                  <p>• Ahorro del ciclo {cicloAhorro || "vigente"}: {pesos(montoTotalDescuentos)} (descuento en cargos ya emitidos, becas vigentes)</p>
+                  <p>• Asignación: {becasYDescuentos.filter(b => b.tipo === "manual").length} tipos manuales + {becasYDescuentos.filter(b => b.tipo === "automatico").length} automáticos con alumnos</p>
                 </div>
               </div>
             </CardContent>
@@ -1873,135 +1713,6 @@ ${b.nombre}:
         </DialogContent>
       </Dialog>
 
-      {/* Modal para Ver Documentos */}
-      <Dialog open={showDocumentModal} onOpenChange={setShowDocumentModal}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Documentos de Beca - {selectedEstudiante?.nombre_completo}</DialogTitle>
-            <DialogDescription>
-              Gestión de documentos requeridos y adjuntos para la beca
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <h4 className="font-medium mb-4">Documentos Requeridos</h4>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center space-x-2">
-                      <CheckCircle className="h-4 w-4 text-green-500" />
-                      <span className="text-sm">Estudio socioeconómico</span>
-                    </div>
-                    <Badge variant="default">Completo</Badge>
-                  </div>
-                  <div className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center space-x-2">
-                      <CheckCircle className="h-4 w-4 text-green-500" />
-                      <span className="text-sm">Comprobante de ingresos</span>
-                    </div>
-                    <Badge variant="default">Completo</Badge>
-                  </div>
-                  <div className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center space-x-2">
-                      <Clock className="h-4 w-4 text-yellow-500" />
-                      <span className="text-sm">Carta de solicitud</span>
-                    </div>
-                    <Badge variant="secondary">Pendiente</Badge>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <h4 className="font-medium mb-4">Documentos Adicionales</h4>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center space-x-2">
-                      <FileText className="h-4 w-4 text-blue-500" />
-                      <span className="text-sm">Acta de nacimiento</span>
-                    </div>
-                    <Button 
-                      variant="outline" 
-                      size="sm"
-                      onClick={() => {
-                        toast({
-                          title: "Abriendo Documento",
-                          description: "Acta de nacimiento descargada exitosamente",
-                          duration: 2000,
-                        });
-                      }}
-                    >
-                      <Download className="h-3 w-3 mr-1" />
-                      Ver
-                    </Button>
-                  </div>
-                  <div className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center space-x-2">
-                      <FileText className="h-4 w-4 text-blue-500" />
-                      <span className="text-sm">CURP</span>
-                    </div>
-                    <Button 
-                      variant="outline" 
-                      size="sm"
-                      onClick={() => {
-                        toast({
-                          title: "Descargando CURP",
-                          description: "Documento CURP descargado exitosamente",
-                          duration: 2000,
-                        });
-                      }}
-                    >
-                      <Download className="h-3 w-3 mr-1" />
-                      Ver
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <Separator />
-
-            <div>
-              <h4 className="font-medium mb-4">Subir Nuevo Documento</h4>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="doc_tipo">Tipo de Documento</Label>
-                  <Select>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar tipo..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="solicitud">Carta de solicitud</SelectItem>
-                      <SelectItem value="ingresos">Comprobante de ingresos</SelectItem>
-                      <SelectItem value="estudio">Estudio socioeconómico</SelectItem>
-                      <SelectItem value="otro">Otro</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label htmlFor="doc_file">Archivo</Label>
-                  <Input id="doc_file" type="file" accept=".pdf,.jpg,.png,.docx" />
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end space-x-2">
-              <Button variant="outline" onClick={() => setShowDocumentModal(false)}>
-                Cerrar
-              </Button>
-              <Button onClick={() => {
-                setShowDocumentModal(false);
-                toast({
-                  title: "Documento Subido",
-                  description: "El documento ha sido adjuntado exitosamente.",
-                });
-              }}>
-                Subir Documento
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
       {/* Modal para Ver Estudiantes de la Beca */}
       <Dialog open={showStudentsModal} onOpenChange={setShowStudentsModal}>
         <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
@@ -2029,7 +1740,7 @@ ${b.nombre}:
                     <div className="text-2xl font-bold text-blue-600">
                       ${((selectedBeca?.monto_total_descuento || 0) / 100).toLocaleString()}
                     </div>
-                    <div className="text-sm text-muted-foreground">Descuento Total</div>
+                    <div className="text-sm text-muted-foreground">Ahorro del ciclo</div>
                   </div>
                 </CardContent>
               </Card>
@@ -2073,7 +1784,7 @@ ${b.nombre}:
                               {estudiante.porcentaje_asignado}% descuento
                             </div>
                             <div className="text-sm text-muted-foreground">
-                              ${((estudiante.monto_mensual_descuento || 0) / 100).toLocaleString()} acumulado
+                              ${((estudiante.ahorro_ciclo_centavos || 0) / 100).toLocaleString()} ahorro del ciclo
                             </div>
                           </div>
                           <Badge 
@@ -2107,27 +1818,17 @@ ${b.nombre}:
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
                   <DropdownMenuItem onClick={() => {
-                    const csvContent = [
-                      'Nombre,Grado,Grupo,Porcentaje,Descuento Acumulado,Estado',
-                      ...estudiantesDeBecaSeleccionada
-                        .map((e: any) => `${e.nombre_completo},${e.grado},${e.grupo || 'N/A'},${e.porcentaje_asignado}%,$${((e.monto_mensual_descuento || 0)/100).toLocaleString()},${e.estado}`)
-                    ].join('\n');
-                    
-                    const blob = new Blob([csvContent], { type: 'text/csv' });
-                    const url = window.URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `estudiantes_${selectedBeca?.nombre.replace(/\s+/g, '_').toLowerCase()}.csv`;
-                    a.click();
-                    window.URL.revokeObjectURL(url);
-                    
-                    toast({
-                      title: "Lista Exportada",
-                      description: "Lista de estudiantes descargada en formato Excel.",
-                    });
+                    descargarCsv(`estudiantes_${normalizar(selectedBeca?.nombre || "beca").replace(/\s+/g, "_")}.csv`, [
+                      ["Nombre", "Grado", "Grupo", "Porcentaje (%)", `Ahorro del ciclo ${cicloAhorro} (MXN)`, "Estado"],
+                      ...estudiantesDeBecaSeleccionada.map((e: any) => [
+                        e.nombre_completo, e.grado, e.grupo || "", e.porcentaje_asignado,
+                        ((e.ahorro_ciclo_centavos || 0) / 100).toFixed(2), e.estado,
+                      ]),
+                    ]);
+                    toast({ title: "Lista exportada", description: "Archivo CSV con los alumnos de esta beca." });
                   }}>
                     <FileText className="h-4 w-4 mr-2" />
-                    Descargar Excel
+                    Descargar CSV
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

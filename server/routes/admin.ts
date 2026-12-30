@@ -1,5 +1,5 @@
 import { SCHOOL_TODAY_SQL, schoolDate } from "@shared/school-date";
-import { COBRADO_SQL, FECHA_PAGO_SQL, tasaCobro } from "../lib/cifras";
+import { COBRADO_SQL, FECHA_PAGO_SQL, tasaCobro, cicloEscolarActual } from "../lib/cifras";
 import { chargeBalance } from "../../shared/charge-balance";
 import type { Express } from "express";
 import { pool, db } from "../db";
@@ -563,23 +563,37 @@ export function registerAdminRoutes(app: Express): void {
                   AND COALESCE(s.estado, 'activa') = 'activa'
                  AND stu.status = 'activo'
                )                          AS vigente,
-               COALESCE((
-                 SELECT SUM(
-                   (c.monto_base_centavos * COALESCE(c.beca_aplicada, 0) / 100)::bigint
-                 )
-                 FROM charges c
-                 WHERE c.student_id = s.student_id
-                   AND c.tenant_id = s.tenant_id
-                   AND c.beca_aplicada > 0
-                   AND c.fecha_emision <= ${SCHOOL_TODAY_SQL}
-               ), 0)                      AS monto_descuento_centavos
+               -- Ahorro del ciclo vigente (BEC-03): descuento de los cargos ya emitidos del ciclo, sin cancelados
+               -- ni reestructurados, contado una sola vez por alumno. Si el alumno tiene varias becas, se asigna a la
+               -- vigente de mayor porcentaje y las demás filas quedan en 0 para que las sumas no dupliquen.
+               CASE WHEN ROW_NUMBER() OVER (
+                      PARTITION BY s.student_id
+                      ORDER BY COALESCE((
+                        s.vigencia_inicio <= ${SCHOOL_TODAY_SQL}
+                        AND (s.vigencia_fin IS NULL OR s.vigencia_fin >= ${SCHOOL_TODAY_SQL})
+                        AND COALESCE(s.estado, 'activa') = 'activa'
+                      ), false) DESC, s.porcentaje DESC, s.id ASC
+                    ) = 1
+                 THEN COALESCE((
+                   SELECT SUM(ROUND(c.monto_base_centavos * COALESCE(c.beca_aplicada, 0) / 100))::bigint
+                   FROM charges c
+                   WHERE c.student_id = s.student_id
+                     AND c.tenant_id = s.tenant_id
+                     AND c.beca_aplicada > 0
+                     AND c.ciclo_escolar = $3::text
+                     AND c.estado NOT IN ('cancelado', 'reestructurado')
+                     AND c.fecha_emision <= ${SCHOOL_TODAY_SQL}
+                 ), 0)
+                 ELSE 0
+               END                        AS monto_descuento_centavos,
+               $3::text                   AS ciclo_ahorro
         FROM scholarships s
         JOIN students stu ON stu.id = s.student_id
         LEFT JOIN scholarship_types st ON st.id = s.scholarship_type_id
          WHERE stu.campus_id = $1
            AND s.tenant_id = $2
         ORDER BY stu.nombre_completo
-       `, [campusId, (req as any).user?.tenant_id]);
+       `, [campusId, (req as any).user?.tenant_id, cicloEscolarActual()]);
       res.json(rows.rows);
     } catch (error: any) {
       res.status(500).json({ message: "No se pudieron cargar las becas. Reintenta." });

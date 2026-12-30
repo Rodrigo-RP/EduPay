@@ -39,8 +39,8 @@ Estado: **cotejada** (captura contrastada con el código), **pendiente** (sin ca
 | Excepciones bancarias (bandeja, resolver, devoluciones) | cotejada | Caja y banco | EXC-01 a EXC-11 |
 | Reportes Financieros (6 pestañas y exportación) | cotejada con código y una captura (Resumen); corregida; faltan capturas de Ingresos y exportación | Reportes | REP-01 a REP-13 |
 | Catálogo Productos (lista, filtros, crear, editar, eliminar) | cotejada con código y 3 capturas; corregida salvo CAT-06 y CAT-11 | Catálogo y precios | CAT-01 a CAT-12 |
-| Asignación de Precios | pendiente | Catálogo y precios | |
-| Becas y Descuentos | pendiente | Catálogo y precios | |
+| Asignación de Precios (selección de producto, vista previa y aplicación) | cotejada con código y 2 capturas; corregida salvo ASG-06 (P-32) | Catálogo y precios | ASG-01 a ASG-11 |
+| Becas y Descuentos (4 pestañas, asignar, importar, documentos) | cotejada con código y una captura (el aviso de error); corregida el 30-dic-2026 | Catálogo y precios | BEC-01 a BEC-17 |
 | Fiscal y Contable | pendiente | Fiscal | |
 | Centro de Comandos | pendiente | Inicio (bloque del contador) | |
 | Riesgo | pendiente | Reportes | |
@@ -305,6 +305,68 @@ Cotejo del 29-dic-2026 con tres capturas (lista, crear y editar) y el código (`
 
 **Lo real de la pantalla (se conserva):** consultas y escrituras filtradas por campus y escuela del usuario, código único por campus (409 al crear), validación de precios no negativos en el servidor, interruptor de activo con solo ese campo, y generación de cargos que reporta a los alumnos sin precio.
 
+### Asignación de Precios
+Cotejo del 30-dic-2026 con dos capturas (selección de producto con precios por nivel, y lista de alumnos con su nivel y precio) y el código (`asignacion-precios.tsx`, `charges.ts:395-575`, `academic-levels.ts`). Observación de Karla: la asignación se genera automáticamente por nivel educativo para todos y no por alumno, que es lo recomendable. Prioridad alta: ASG-01 (la vista previa y el cobro usan reglas distintas), ASG-02 (los alumnos omitidos no se muestran) y ASG-03 (no se pueden elegir alumnos).
+
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| ASG-01 | La vista previa calcula el nivel con `getAcademicLevel(grado)`, que adivina por el texto del grado y, si no entiende, asigna Primaria; el servidor cobra con `levelFromNivelEscolar(nivel_escolar)`, sin valor por omisión. Un alumno de "1ro" de Secundaria se vería como Primaria $420 y se cobraría como Secundaria $500; uno sin nivel se vería con precio y el servidor lo omite (ya anotado en D-03) | D | `asignacion-precios.tsx:109-118`, `charges.ts:~463-470`, `academic-levels.ts:84-112, 149-158` | E2 |
+| ASG-02 | El servidor omite alumnos sin nivel reconocible, sin precio en su nivel o que ya tienen el cargo del ciclo, y devuelve cuántos (`skipped_without_level`, `skipped_without_price`, `already_existed`), pero la pantalla no lo usa: el botón dice "Aplicar cargos reales a N estudiantes" con N calculado en el cliente, y al terminar solo dice "Se generaron X cargos". Nadie ve a quién se dejó fuera ni por qué | E | `asignacion-precios.tsx:81-90, 326-336`; `charges.ts:~575-590` | E2 |
+| ASG-03 | Se emite a todos los alumnos activos del campus de una sola vez, según su nivel. No se puede elegir alumnos, ni filtrar por nivel, grado o grupo, ni excluir casos (alumno que ya pagó por otra vía, cambio de campus, acuerdo especial). El servidor no acepta una lista de alumnos | E | `asignacion-precios.tsx:95-118`; `charges.ts:~455` | P-34, E2 |
+| ASG-04 | La aplicación crea cargos reales de un golpe, sin pantalla de confirmación con el total, y la ruta no deja registro de auditoría del lote (quién, qué producto, cuántos cargos, cuánto suman) [NO VERIFICADO si otro mecanismo general lo registra] | S/E | `asignacion-precios.tsx:305-320`; `charges.ts:397-575` (sin llamadas de auditoría) | E2 |
+| ASG-05 | El recuadro "Mapeo de grados a niveles" y el paso "El sistema lee el grado de cada estudiante" describen una regla por grado que el servidor no usa; la regla real es el nivel escolar del alumno (Preescolar, Kinder o Inicial; Primaria; Secundaria; Bachillerato, Preparatoria o Prepa) | V/E | `asignacion-precios.tsx:339-361` | E2 |
+| ASG-06 | "Fecha de vencimiento" (hoy más 30 días por omisión, sin explicación) solo vale si el concepto del mismo nombre es de periodicidad única; si el concepto es mensual, cuatrimestral, semestral o anual el servidor calcula la fecha con las reglas configuradas e ignora la que se captura (consecuencia de CAT-06) [NO VERIFICADO con datos] | E | `charges.ts:~437-455`; `due-date-resolver.ts:58-64` | P-32, E2 |
+| ASG-07 | La vista previa lista a todos los alumnos sin buscador, sin paginación y con el resumen por nivel al final; "Grupo:" queda vacío si el alumno no tiene grupo | V | `asignacion-precios.tsx:225-257, 270-290` | E2 |
+| ASG-08 | Es la misma función que el panel "Desde catálogo de productos" de Cargos, pero con otro servicio: ese panel usa `/api/charges/generate` (filtra por nivel, no pasa `aplicar_becas`, o sea no aplica becas, y sí tiene la guarda de sincronización vencida) y esta pantalla usa `/api/admin/cargos/desde-catalogo` (aplica becas, sin esa guarda). Dos pantallas y dos reglas para lo mismo (D-03). Corrige lo que se anotó antes ("mismo endpoint") | R/D | `cargos-paneles.tsx` (panel retirado), `guardian.ts:622-700`, `charges.ts` | E1 |
+| ASG-09 | Si falla la carga de productos o alumnos solo sale una línea pequeña roja y el botón queda deshabilitado sin forma de reintentar; usa la lista completa de alumnos del campus (D-31) | E/V | `asignacion-precios.tsx:198-203` | E2 |
+| ASG-10 | El menú pide el permiso de configurar Conceptos, la página no revisa nada y el servidor exige crear cargos (Cargos); hoy coinciden los mismos roles [NO VERIFICADO con la matriz] | S/V | `sidebar.tsx`, `charges.ts:~399` | E2 |
+| ASG-11 | El servicio de esta pantalla no tenía la guarda de sincronización vencida con el Dashboard (`SYNC_BLOCK_STALE_MINUTES`) que sí tiene `/api/charges/generate`: con los datos del Dashboard sin confirmar, este camino seguía creando cargos reales | S | `charges.ts` (antes), `guardian.ts:650-655` | E2 |
+
+**Corregido el 30-dic-2026 (sin commit), con autorización de Karla:** ASG-01, 02, 03, 04, 05, 07, 08, 09, 10 y 11. ASG-06 queda como nota en la pantalla hasta que se responda P-32.
+- Servidor (`charges.ts`, `POST /api/admin/cargos/desde-catalogo`): `dry_run` (vista previa calculada con las mismas reglas que el cobro, sin crear nada, ni siquiera el concepto), `student_ids` (alumnos específicos; máximo 2,000; un alumno inactivo o de otro campus responde 404 y no se crea ningún cargo), `nivel_academico` (un solo nivel; no se combina con `student_ids`), guarda de sincronización vencida solo en el cobro real, auditoría del lote (`cargos.desde_catalogo`: alcance, cantidades y total, sin nombres) y la lista de alumnos que ya tenían el cargo. Sin alcance sigue haciendo lo de siempre: todos los alumnos activos, cada uno con el precio de su nivel.
+- Pantalla (`asignacion-precios.tsx`): "Aplicar a" con tres alcances (todos los activos, un nivel, alumnos específicos con casillas), vista previa del servidor con nivel, precio, beca y motivo de omisión por alumno, buscador y filtro por nivel, confirmación con el total antes de crear cargos reales, resultado con a quién se generó y a quién se dejó fuera, error con Reintentar, texto de ayuda con la regla real (nivel escolar, no grado) y nota de cuándo se ignora la fecha de vencimiento. Ya no pide la lista completa de alumnos.
+- ASG-08: se retiró el panel "Desde catálogo de productos" de Cargos (`GeneracionDesdeCatalogo`); el endpoint `/api/charges/generate` sigue igual porque lo usan "Generar por concepto" y los cargos extraordinarios. La prueba F6-05 ahora exige que ese panel ya no esté, en lugar de exigir que esté.
+- ASG-10: el menú (Conceptos: configurar) y el servicio (Cargos: crear) coinciden hoy en los siete roles; no se tocó el permiso del menú.
+- Pruebas: `asignacion-precios-alcance.test.ts` (ASG-S01 a S08) y e2e 28 (AP-01 con confirmación, AP-02 alumno específico, AP-03 por nivel, AP-04 error con reintento).
+
+**Lo real de la pantalla (se conserva):** la vista previa no escribe nada, el servidor aplica la beca vigente de cada alumno, evita duplicar el cargo del mismo ciclo (restricción por periodo) y reporta a los alumnos sin precio.
+
+### Becas y Descuentos
+Cotejo del 30-dic-2026 con una captura (cuenta de Administrador General: aviso "No se pudieron cargar los datos" con Reintentar, que según Karla sale siempre) y el código (`becas.tsx` 2,139 líneas, `admin.ts:525-583`, `fiscal.ts:664-760`, `shared/permissions.ts`). No hay e2e de esta pantalla. Prioridad alta: BEC-01 (causa del aviso), BEC-03 (cifras de ahorro) y BEC-06/07/08 (botones y documentos de maqueta).
+
+| Id | Hallazgo | Tipo | Evidencia | Destino |
+|---|---|---|---|---|
+| BEC-01 | **Causa del aviso permanente para Administrador General.** El menú muestra Becas a quien tiene `SCHOLARSHIPS.ASSIGN`, pero la lista `GET /api/scholarships` exige `SCHOLARSHIPS.READ`, que `administrador_general` y `contador_general` no tienen en la matriz (sí `super_admin`, `administrador_campus`, `asistente` y `admisiones`). El servidor responde 403 y el aviso global oculta toda la pantalla. Es la causa más probable por código y matriz; no se reprodujo contra su cuenta, y un permiso personalizado en su usuario podría cambiarlo | S/E | `permissions.ts:173` (solo ASSIGN), `admin.ts:525-534`, `sidebar.tsx:157-161`, `data-read-boundary.tsx` | E2 (decisión de permisos) |
+| BEC-02 | El aviso global dice lo mismo para un 403, un 500 o un error de red, y esconde la pantalla entera sin decir la causa. Con un 403 debería decir que el rol no tiene permiso, no ofrecer "Reintentar". Afecta a todas las pantallas con consultas del barrido (GEN-03) | E | `data-read-boundary.tsx:40-41` | E2 |
+| BEC-03 | "Ahorro Total" y el ahorro por tipo suman, por cada beca, los descuentos de **todos** los cargos del alumno de cualquier fecha y ciclo, sin filtrar cargos cancelados [NO VERIFICADO si hay cancelados con beca]. El cálculo se une por alumno y no por beca: si un alumno tiene dos becas vigentes (el sistema lo permite con aviso), su ahorro se cuenta dos veces. En la ficha del alumno el mismo valor se rotula "monto mensual" | D | `admin.ts:566-576`, `becas.tsx:766-777` | P-35 |
+| BEC-04 | El indicador "Tipos de Becas: Activos en el sistema" cuenta todos los tipos, incluidos los inactivos | E | `becas.tsx:767` | E2 |
+| BEC-05 | Reportes: con cero alumnos beneficiados las barras dividen entre cero (NaN) y "Calcular Ahorro Total" da NaN; ese botón además multiplica por 10 meses fijos y llama "mensual" al total acumulado, así que su "ahorro anual" no corresponde a nada | D | `becas.tsx:877-890, 1620-1650` | P-35, E2 |
+| BEC-06 | Tres botones de maqueta: "Auditar Asignaciones" cuenta y avisa (busca un estado "Pendiente Renovación" que no existe, siempre 0 pendientes), "ACTIVA" solo muestra un aviso diciendo que no hace nada, "Manual" abre el mismo modal que "Asignar Beca" y repite un aviso | M/R | `becas.tsx:892-921` | E2 |
+| BEC-07 | "Generar Reporte Mensual": "Excel" baja un CSV, "PDF" y "Word" bajan un .txt con el nombre del formato prometido; no es mensual ni filtra por periodo; "Descargado exitosamente" aunque el contenido sea texto plano | E | `becas.tsx:814-875` | E2 |
+| BEC-08 | Modal "Documentos" de maqueta: lista fija de documentos con "Completo/Pendiente" iguales para todos los alumnos, botones "Ver" que muestran "descargado exitosamente" sin descargar nada, y "Subir Nuevo Documento" que no guarda. No existe tabla ni almacenamiento de documentos de beca en el sistema | M/E | `becas.tsx:1877-2000`; sin tablas `scholarship_documents` | P-36, E2 |
+| BEC-09 | "Hermanos Inscritos" aparece siempre en 0 en cada alumno (valor fijo en el código) | E | `becas.tsx:689` | E2 |
+| BEC-10 | `becasYDescuentosMock`: unas 100 líneas de datos inventados (USEBEQ, empresas de convenio, montos) sin ningún uso; además `empresas_convenio` en la tarjeta nunca se llena | M | `becas.tsx:563-665` | E1 |
+| BEC-11 | Pestaña "Estudiantes con Becas": sin buscador ni filtros; una beca vencida o por vencer aparece como "Activa" (solo distingue activa/suspendida) mientras los indicadores sí usan la vigencia, así que las cifras y la lista no cuadran | E | `becas.tsx:683-695` | E2 |
+| BEC-12 | Errores mudos: eliminar regla y "Ejecutar motor" no muestran nada si fallan; crear regla dice "Error al crear regla" sin la causa; las consultas de tipos de beca y de alumnos fallan sin aviso y dejan listas vacías (solo `/api/scholarships` está en el aviso global) | E | `becas.tsx:40-62, 262-280` | E2 |
+| BEC-13 | Selector "Estudiante": dice "Buscar estudiante..." pero es un selector sin búsqueda con la lista completa del campus (D-31) | V | `becas.tsx:960-990` | E2 |
+| BEC-14 | `GET /api/becas-auto/reglas` está definido dos veces (`fiscal.ts:680` y `misc.ts:979`); rige el que se registre primero | R | rutas | E1 |
+| BEC-15 | El motor automático usa `user?.campus_id || 1` en la llave de consulta: sin campus caería en el campus 1 (inofensivo porque el servidor usa el de la sesión, pero engañoso) | V | `becas.tsx:29` | E1 |
+| BEC-16 | Importar Excel: reporta "Se procesaron N asignaciones exitosamente" con `results.successful` aunque el servidor devuelva errores por fila; no se revisó el endpoint genérico de importación | E | `becas.tsx:520-535`, `payments.ts:~454` | pendiente de revisar |
+| BEC-17 | En la lista de alumnos, "Fecha Asignación" salía cruda (`2026-08-01T00:00:00.000Z`); se vio en una captura de la pantalla corregida | V | captura 30-dic-2026 | E2 |
+
+**Corregido el 30-dic-2026 (sin commit), con autorización de Karla:** BEC-01 a BEC-17 (P-35 y P-36 siguen abiertas con el cliente; mientras tanto rige la opción recomendada de cada una).
+- BEC-01: la matriz de permisos (`shared/permissions.ts`) da `SCHOLARSHIPS.READ` a `administrador_general` y `contador_general`, que ya podían asignar becas. Con eso el asistente también puede responder consultas de becas para esos dos roles (usa el mismo permiso). El control negativo STC-01 pasó de `contador_general` a `auxiliar_contable`, único rol que sigue sin permiso.
+- BEC-02: el aviso global (`data-read-boundary.tsx`) distingue un 403: dice que el rol no tiene permiso y no ofrece Reintentar; los demás errores siguen igual.
+- BEC-03 y BEC-04: `GET /api/scholarships` calcula el ahorro del ciclo vigente (`cicloEscolarActual()`), sin cargos cancelados ni reestructurados, una vez por alumno (si tiene dos becas, se asigna a la vigente de mayor porcentaje y la otra fila va en 0) y devuelve `ciclo_ahorro`. Los indicadores y tarjetas dicen "Ahorro del ciclo 2026-2027" y el indicador de tipos cuenta solo los activos.
+- BEC-05 y BEC-07: sin divisiones entre cero; se retiró "Calcular Ahorro Total"; el reporte es un solo CSV real (UTF-8 con BOM, comillas escapadas, protegido contra fórmulas) con una fila por tipo de beca y el ciclo en el nombre del archivo; la exportación de alumnos de una beca también es CSV real. Las tarjetas de "Ver Estudiantes" ya traen grupo, estado y ahorro.
+- BEC-06, 08, 09, 10: se retiraron "Auditar Asignaciones", "ACTIVA", "Manual", el modal y el botón "Documentos", "Hermanos Inscritos" y el arreglo de datos inventados.
+- BEC-11: pestaña de alumnos con buscador y filtro por estado; el estado ahora es Activa, Suspendida, Vencida o Por iniciar según la vigencia, y las vencidas no ofrecen Suspender.
+- BEC-12, 13, 15, 16: errores con causa en crear y eliminar reglas y en ejecutar el motor, reglas con error y Reintentar, aviso con Reintentar si fallan los tipos de beca o los alumnos, selector de alumno con buscador (`StudentCombobox`), sin el campus 1 por omisión, y la importación ya revisa la respuesta del servidor (un 403 o un error no se reporta como "N exitosas"), avisa cuántas filas fallaron y actualiza la lista al terminar.
+- BEC-14: se retiró el duplicado de `GET /api/becas-auto/reglas` en `misc.ts` (nunca se ejecutaba; rige el de `fiscal.ts`).
+- Pruebas: `becas-lectura-ahorro.test.ts` (BEC-S01 a S04) y e2e 46 (BE-01 a BE-04).
+
+**Lo real de la pantalla (se conserva):** el catálogo de tipos de beca, la asignación individual con vigencia y aviso de traslape, la edición con motivo del cambio, suspender y reactivar, y el motor automático por hermanos son operaciones reales contra el servidor.
+
 ## 5. Decisiones y reglas ya tomadas
 
 | Fecha | Decisión | Dónde |
@@ -331,6 +393,8 @@ Cotejo del 29-dic-2026 con tres capturas (lista, crear y editar) y el código (`
 |---|---|
 | 23-dic-2026 | Inventario de las 40 vistas con seis lecturas en paralelo; 31 funciones repetidas |
 | 29-dic-2026 | Corrección de REP-01, 02, 04, 05, 07, 08, 09, 11 y 12 (servidor y pantalla); preguntas P-29 a P-31; pruebas FIN-30 y FIN-31 |
+| 30-dic-2026 | Cotejo de Becas y Descuentos (captura del aviso y código): BEC-01 a BEC-16; causa probable del aviso permanente: permisos de Administrador General (BEC-01); preguntas P-35 y P-36. Corrección autorizada: permisos, aviso de 403, ahorro del ciclo, retiro de maquetas y documentos, CSV real, filtros y errores visibles |
+| 30-dic-2026 | Cotejo de Asignación de Precios (2 capturas y código): ASG-01 a ASG-11; pregunta P-34. Corrección: vista previa del servidor, alcance por alumno o nivel, confirmación, auditoría, guarda de sincronización y retiro del panel duplicado de Cargos |
 | 29-dic-2026 | Corrección de Catálogo Productos (CAT-01 a 05, 07 a 10 y 12), auditoría del catálogo en el servidor y GEN-02; pruebas CAT-15, CAT-15b, CAT-16 y e2e 45 |
 | 29-dic-2026 | Cotejo de Catálogo Productos (3 capturas y código): CAT-01 a CAT-12 y GEN-02; preguntas P-32 y P-33 |
 | 29-dic-2026 | CI en rojo desde el 29-dic (e2e CB-05): la vista previa del PDF bancario ya no decía "la base de datos no cambió"; se restauró la frase sin el texto técnico. Suite e2e completa (117 pasan, 20 omitidas) y unitarias (1700) corridas en PostgreSQL 18 desechable; la fecha de la tarjeta de Stripe se revirtió por el e2e 33 |
@@ -348,4 +412,4 @@ Cotejo del 29-dic-2026 con tres capturas (lista, crear y editar) y el código (`
 
 ## 8. Siguiente paso
 
-Seguir con Asignación de Precios (CAT-06 y CAT-11 esperan P-32 y P-33). La familia Caja y banco (Pagos, Caja y Conciliación, Excepciones) ya está cotejada completa. Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.
+Seguir con Fiscal y Contable (CAT-06 y CAT-11 esperan P-32 y P-33). La familia Caja y banco (Pagos, Caja y Conciliación, Excepciones) ya está cotejada completa. Al cotejar una pantalla: pasar su fila de la sección 3 a **cotejada**, agregar sus hallazgos a la sección 4 con el siguiente número y registrar la sesión en la sección 7.

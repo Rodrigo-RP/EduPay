@@ -27,7 +27,7 @@
  *      FIX: hasPermission(MODULES.SCHOLARSHIPS, ACTIONS.READ) añadido.
  *
  * Tests:
- *   STC-01  asistente sin permiso SCHOLARSHIPS.READ → 403 (control negativo guard)
+ *   STC-01  auxiliar_contable sin permiso SCHOLARSHIPS.READ → 403 (control negativo guard)
  *   STC-02  admisiones sin permiso → 403
  *   STC-03  administrador_campus → 200 en ambos endpoints (control positivo)
  *   STC-04  GET /api/scholarships devuelve la beca con tipo_nombre y tipo_categoria reales
@@ -131,16 +131,15 @@ describe("scholarship_types — ciclo completo POST→DB→GET", () => {
 
   // ── Guards ────────────────────────────────────────────────────────────────
 
-  it("STC-01: asistente GET /api/scholarships → 403", async () => {
-    // El rol 'asistente' tiene SCHOLARSHIPS.READ en permissions.ts —
-    // pero 'admisiones' no. Usamos admisiones para el control negativo más claro.
-    // Verificamos que el guard está activo con un rol que claramente no lo tiene.
+  it("STC-01: auxiliar_contable (sin SCHOLARSHIPS.READ) GET /api/scholarships → 403", async () => {
+    // Control negativo: verifica que el guard sigue activo con un rol que no tiene SCHOLARSHIPS.READ.
+    // Desde el 30-dic-2026 administrador_general y contador_general sí lo tienen (BEC-01); el rol que
+    // sigue sin él es auxiliar_contable.
     const tokenNone = jwt.sign(
-      { role: "contador_general", campus_id: campusId, tenant_id: tenantId },
+      { role: "auxiliar_contable", campus_id: campusId, tenant_id: tenantId },
       JWT_SECRET, { expiresIn: "1h" }
     );
     const { status } = await apiFetch("GET", "/api/scholarships", tokenNone);
-    // contador_general no tiene SCHOLARSHIPS.READ
     expect(status).toBe(403);
   });
 

@@ -752,6 +752,13 @@ function EstadisticasSAT() {
   );
 }
 
+const PESTANAS_FISCAL = ["gestion-cfdi", "timbrado-lote", "facturacion-automatica", "integracion-pac", "contadores-externos", "reportes-sat"];
+/** Permite abrir la pantalla en una pestaña con ?tab= (por ejemplo desde el Centro de Comandos). */
+function pestanaInicial(): string {
+  const t = new URLSearchParams(window.location.search).get("tab");
+  return t && PESTANAS_FISCAL.includes(t) ? t : "gestion-cfdi";
+}
+
 export default function FiscalContable() {
   return (
     <div className="min-h-screen bg-slate-50 p-6">
@@ -765,7 +772,7 @@ export default function FiscalContable() {
           </p>
         </div>
 
-        <Tabs defaultValue="gestion-cfdi" className="space-y-6">
+        <Tabs defaultValue={pestanaInicial()} className="space-y-6">
           <TabsList className="grid w-full grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
             <TabsTrigger value="gestion-cfdi">Gestión CFDI</TabsTrigger>
             <TabsTrigger value="timbrado-lote">Timbrado masivo</TabsTrigger>

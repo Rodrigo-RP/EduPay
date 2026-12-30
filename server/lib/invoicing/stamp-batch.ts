@@ -102,6 +102,26 @@ const GUARDIAN_LATERAL = `
      LIMIT 1
   ) g ON true`;
 
+/** Condición de "pago sin CFDI": exitoso, de la escuela y sin factura de ningún estado. Una sola definición para la lista y el conteo. */
+const SIN_CFDI_WHERE = `
+  s.campus_id = $1 AND s.tenant_id = $2
+  AND p.tenant_id = $2 AND ch.tenant_id = $2
+  AND p.estado = 'exitoso'
+  AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.payment_id = p.id)`;
+
+/** Conteo total (sin el tope de la lista) para tableros y avisos. */
+export async function countPaymentsWithoutCfdi(db: Queryable, campusId: number, tenantId: number): Promise<number> {
+  const r = await db.query(
+    `SELECT COUNT(*)::int AS cnt
+       FROM payments p
+       JOIN charges ch ON ch.id = p.charge_id
+       JOIN students s ON s.id = ch.student_id
+      WHERE ${SIN_CFDI_WHERE}`,
+    [campusId, tenantId],
+  );
+  return Number((r.rows[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+}
+
 export async function listPaymentsWithoutCfdi(
   db: Queryable,
   campusId: number,
@@ -122,10 +142,7 @@ export async function listPaymentsWithoutCfdi(
        JOIN charges ch ON ch.id = p.charge_id
        JOIN students s ON s.id = ch.student_id
        ${GUARDIAN_LATERAL}
-      WHERE s.campus_id = $1 AND s.tenant_id = $2
-        AND p.tenant_id = $2 AND ch.tenant_id = $2
-        AND p.estado = 'exitoso'
-        AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.payment_id = p.id)${filtroMes}
+      WHERE ${SIN_CFDI_WHERE}${filtroMes}
       ORDER BY p.created_at DESC, p.id DESC
       LIMIT ${PENDING_LIST_LIMIT + 1}`,
     params,

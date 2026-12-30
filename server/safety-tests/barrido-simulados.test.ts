@@ -93,7 +93,7 @@ describe.each(retired)("%s %s retirada", (method, path) => {
 
 const degraded = [
   "/api/admin/dashboard/48", "/api/scholarships", "/api/students/1/estado-cuenta",
-  "/api/admin/magic-link/history/1", "/api/admin/cargos/resumen", "/api/dashboard/comandos/48",
+  "/api/admin/magic-link/history/1", "/api/admin/cargos/resumen",
   "/api/caja/movimientos-banco", "/api/caja/estadisticas-conciliacion",
   "/api/fiscal", "/api/fiscal/estadisticas-cfdi", "/api/planes-pago/48",
   "/api/planes-pago", "/api/dashboard/comandos", "/api/receivables",
@@ -125,7 +125,6 @@ it.each(["/api/planes-pago", "/api/planes-pago/48"])("%s: también falla si no s
 
 it.each([
   ["/api/admin/dashboard/48", "bank_transactions"],
-  ["/api/dashboard/comandos/48", "bank_transactions"],
   ["/api/dashboard/comandos", "bank_transactions"],
   ["/api/students/1/estado-cuenta", "family_credits"],
   ["/api/caja", "bank_transactions"],

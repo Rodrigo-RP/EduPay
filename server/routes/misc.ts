@@ -4,6 +4,7 @@ import { familyNumber } from "../lib/family-service";
 import { isIsoCalendarDate } from "../lib/config-input";
 import { OPEN_BALANCES_SQL, portfolioTotalsSql, studentRiskSql } from "../lib/portfolio";
 import { computeRiesgoScore } from "./conciliacion";
+import { contarTareasComandos } from "../lib/comandos-tareas";
 import { COBRADO_SQL, FECHA_PAGO_SQL, cicloEscolarActual, indiceMorosidad, tasaCobro } from "../lib/cifras";
 import type { Express } from "express";
 import { centavos, FinancialInputError, installments, isoFinancialDate, monthlyDueDate, splitInstallments } from "../lib/financial-input";
@@ -948,34 +949,57 @@ export function registerMiscRoutes(app: Express): void {
     }
   });
 
-  // Alias /api/dashboard/comandos sin campusId
+  // Centro de Comandos: el campus sale de la sesión (la pantalla no manda campus; el manejador viejo con :campusId se retiró, CMD-08).
+  // Entra quien ve información fiscal o financiera (el menú usa FISCAL.READ); cada dato se entrega solo con el permiso de su módulo
+  // y el resto llega como null ("Sin permiso" en pantalla), nunca como un cero.
   app.get("/api/dashboard/comandos", authenticateToken, async (req, res) => {
-    if (!hasPermissionForUser((req as any).user, MODULES.FINANCIAL, ACTIONS.READ)) {
-      return res.status(403).json({ message: "Sin permisos para ver KPIs financieros del campus" });
+    const user = (req as any).user;
+    const verFinanzas = hasPermissionForUser(user, MODULES.FINANCIAL, ACTIONS.READ);
+    if (!verFinanzas && !hasPermissionForUser(user, MODULES.FISCAL, ACTIONS.READ)) {
+      return res.status(403).json({ message: "Sin permisos para ver el Centro de Comandos" });
+    }
+    const campusId = Number(user?.campus_id);
+    const tenantId = Number(user?.tenant_id);
+    if (!Number.isInteger(campusId) || campusId <= 0 || !Number.isInteger(tenantId) || tenantId <= 0) {
+      return res.status(400).json({ message: "El Centro de Comandos necesita una escuela y un campus en la sesión" });
     }
     try {
-      const campusId = (req as any).user?.campus_id;
       // Decisión del 07-dic-2026 (docs/DECISIONES-CIFRAS-FINANCIERAS.md): cobrado = pagos exitosos por fecha de pago;
-      // tasa de cobro = cobrado del mes entre facturado del mes (cargos emitidos); mora = índice de morosidad (vencido entre facturado del ciclo).
-      const [paymentsRows, facturadoMesRows, facturadoCicloRows, studentsRows, speiRows] = await Promise.all([
-        pool.query(`SELECT COALESCE(SUM(p.monto_centavos),0) as total FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND ${COBRADO_SQL("p")} AND ${FECHA_PAGO_SQL("p")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId]),
-        pool.query(`SELECT COALESCE(SUM(c.monto_base_centavos),0) as total FROM charges c JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND ${schoolDateSQL("c.created_at")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId]),
-        pool.query(`SELECT COALESCE(SUM(c.monto_base_centavos),0) as total FROM charges c JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND c.ciclo_escolar=$2`, [campusId, cicloEscolarActual()]),
-        pool.query(`SELECT COUNT(*) as total FROM students WHERE campus_id=$1 AND status='activo'`, [campusId]),
-        pool.query(`SELECT COUNT(*) as cnt FROM bank_transactions WHERE campus_id=$1 AND estado_conciliacion='pendiente'`, [campusId]),
+      // tasa de cobro = cobrado del mes entre facturado del mes (cargos emitidos); mora = índice de morosidad (vencido del ciclo entre facturado del ciclo).
+      const ciclo = cicloEscolarActual();
+      const finanzas = verFinanzas ? await Promise.all([
+        pool.query(`SELECT COALESCE(SUM(p.monto_centavos),0) as total FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND s.tenant_id=$2 AND ${COBRADO_SQL("p")} AND ${FECHA_PAGO_SQL("p")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId, tenantId]),
+        pool.query(`SELECT COALESCE(SUM(c.monto_base_centavos),0) as total FROM charges c JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND s.tenant_id=$2 AND ${schoolDateSQL("c.created_at")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId, tenantId]),
+        pool.query(`SELECT COALESCE(SUM(c.monto_base_centavos),0) as total FROM charges c JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND s.tenant_id=$2 AND c.ciclo_escolar=$3`, [campusId, tenantId, ciclo]),
+        pool.query(portfolioTotalsSql({ ciclo: true }), [campusId, ciclo]),
+      ]) : null;
+      const verAlumnos = verFinanzas || hasPermissionForUser(user, MODULES.STUDENTS, ACTIONS.READ);
+      const [alumnosRows, tareas] = await Promise.all([
+        verAlumnos ? pool.query(`SELECT COUNT(*)::int as total FROM students WHERE campus_id=$1 AND tenant_id=$2 AND status='activo'`, [campusId, tenantId]) : Promise.resolve(null),
+        contarTareasComandos(pool, campusId, tenantId, {
+          cfdi: hasPermissionForUser(user, MODULES.FISCAL, ACTIONS.READ),
+          spei: hasPermissionForUser(user, MODULES.PAYMENTS, ACTIONS.READ),
+          riesgo: hasPermissionForUser(user, MODULES.RECEIVABLES, ACTIONS.READ),
+          planes: hasPermissionForUser(user, MODULES.RECEIVABLES, ACTIONS.READ),
+          becas: hasPermissionForUser(user, MODULES.SCHOLARSHIPS, ACTIONS.READ),
+        }),
       ]);
-      const cartera = (await pool.query(portfolioTotalsSql(), [campusId])).rows[0] as any;
-      const cobradoMes = Number((paymentsRows.rows[0] as any)?.total||0);
-      const facturadoMes = Number((facturadoMesRows.rows[0] as any)?.total||0);
-      const vencido = Number(cartera?.vencido_centavos||0);
-      const mora = indiceMorosidad(vencido, Number((facturadoCicloRows.rows[0] as any)?.total||0));
-      res.json({ resumen: { facturado_mes: facturadoMes, cobrado_mes: cobradoMes, tasa_cobro: tasaCobro(cobradoMes, facturadoMes), mora, vencido_centavos: vencido, estudiantes: Number((studentsRows.rows[0] as any)?.total||0), spei_pendientes: Number((speiRows.rows[0] as any)?.cnt||0), cfdi_pendientes: 0, deudores_criticos: 0, cuotas_vencidas: 0, becas_por_vencer: 0 }, tareas_hoy: [], alertas: [] });
+      let kpis: { facturado_mes: number | null; cobrado_mes: number | null; tasa_cobro: number | null; mora: number | null; vencido_centavos: number | null } =
+        { facturado_mes: null, cobrado_mes: null, tasa_cobro: null, mora: null, vencido_centavos: null };
+      if (finanzas) {
+        const cobradoMes = Number((finanzas[0].rows[0] as any)?.total||0);
+        const facturadoMes = Number((finanzas[1].rows[0] as any)?.total||0);
+        const vencido = Number((finanzas[3].rows[0] as any)?.vencido_centavos||0);
+        const mora = indiceMorosidad(vencido, Number((finanzas[2].rows[0] as any)?.total||0));
+        kpis = { facturado_mes: facturadoMes, cobrado_mes: cobradoMes, tasa_cobro: tasaCobro(cobradoMes, facturadoMes), mora, vencido_centavos: vencido };
+      }
+      res.json({ resumen: { ...kpis, estudiantes: alumnosRows ? Number((alumnosRows.rows[0] as any)?.total||0) : null, ...tareas } });
     } catch (error: any) {
       res.status(500).json({ message: "Error interno del servidor" });
     }
   });
 
-  // GET /api/becas-auto/reglas (sin campusId) vive en fiscal.ts; aquí había un duplicado que nunca se ejecutaba (BEC-14).
+    // GET /api/becas-auto/reglas (sin campusId) vive en fiscal.ts; aquí había un duplicado que nunca se ejecutaba (BEC-14).
 
   // ── ENDPOINTS ADICIONALES FALTANTES ──────────────────────────────────────
 

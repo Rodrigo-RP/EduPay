@@ -317,7 +317,7 @@ export const KNOWLEDGE_BASE: KnowledgeModule[] = [
   {
     route: "/centro-comandos",
     label: "Centro de Comandos",
-    description: "Panel de operaciones avanzadas, tareas programadas y control del sistema.",
+    description: "Mismo panel que Comandos del Contador (cifras del mes y tareas urgentes del día); esta dirección solo abre para el superadmin.",
     keywords: [
       "centro de comandos", "comandos", "operaciones", "control del sistema",
       "centro operativo", "tareas programadas", "jobs", "procesos", "automatizacion",
@@ -407,13 +407,13 @@ export const KNOWLEDGE_BASE: KnowledgeModule[] = [
   {
     route: "/comandos-contador",
     label: "Comandos del Contador",
-    description: "Panel de acciones rápidas del contador: conciliación, cierre y herramientas contables avanzadas.",
+    description: "Panel de trabajo diario del contador: facturado y tasa de cobro del mes, índice de mora del ciclo, estudiantes activos y cinco tareas urgentes con su conteo real (movimientos bancarios sin conciliar, pagos sin CFDI, alumnos con 30 o más días de adeudo, cuotas de convenio vencidas y becas por vencer este mes), con accesos rápidos. Cada dato se muestra solo si el rol tiene permiso; si no, dice Sin permiso.",
     keywords: [
       "comandos contador", "panel contador", "herramientas contables",
       "acciones contables", "cierre contable", "comandos contables",
       "herramientas del contador", "acciones del contador"
     ],
-    roles: ["super_admin","administrador_general","contador_general"],
+    roles: ["super_admin","administrador_general","administrador_campus","contador_general","auxiliar_contable"],
   },
   {
     route: "/configuracion-inicial",

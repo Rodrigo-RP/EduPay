@@ -78,13 +78,19 @@ function textoDiferencia(centavos: number) {
     : `Faltante de efectivo: ${mxn(Math.abs(centavos))}.`;
 }
 
+const PESTANAS_CAJA = ["efectivo", "bancarios", "conciliacion", "spei-importar", "archivo-bancario", "cierre"];
+
 export default function CajaConciliacion() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { logoUrl, institutionName } = useInstitution();
   const [showReceiptOptions, setShowReceiptOptions] = useState(false);
   const [currentReceiptHTML, setCurrentReceiptHTML] = useState('');
-  const [activeTab, setActiveTab] = useState("efectivo");
+  const [activeTab, setActiveTab] = useState(() => {
+    // ?tab= abre la pantalla en esa pestaña (por ejemplo desde el Centro de Comandos).
+    const t = new URLSearchParams(window.location.search).get("tab");
+    return t && PESTANAS_CAJA.includes(t) ? t : "efectivo";
+  });
   // El formulario de cobro en efectivo y su llave de idempotencia viven aquí, no en PagoEfectivo: ese componente se
   // define dentro de este y React lo vuelve a montar cada vez que esta página se renderiza (por ejemplo, al mostrar un
   // aviso tras un fallo de red). Si el estado estuviera dentro, el reintento perdería el monto y cobraría con otra llave.

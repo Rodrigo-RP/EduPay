@@ -22,7 +22,7 @@ import { familyCreditExceptions } from "../lib/family-credit-service";
 import { chargeBalance } from "../../shared/charge-balance";
 import { CashClosedError, assertCashDayOpen, lockCashDay } from "../lib/cash-closure";
 import { CashPaymentError, registrarCobroEfectivo } from "../lib/cash-payment";
-import { OPEN_BALANCES_SQL, studentRiskSql } from "../lib/portfolio";
+import { studentRiskSql } from "../lib/portfolio";
 
 function fechaCiudadDeMexico(): string {
   return schoolDate();
@@ -554,50 +554,7 @@ export function registerConciliacionRoutes(app: Express): void {
   registerStripeReviewRoutes(app);
   registerFamilyCreditRoutes(app);
   registerCreditRefundRoutes(app);
-  // ── 1. CENTRO DE COMANDOS ─────────────────────────────────────────────────
-  app.get("/api/dashboard/comandos/:campusId", authenticateToken, async (req: any, res) => {
-    if (!hasPermissionForUser(req.user, MODULES.FINANCIAL, ACTIONS.READ)) {
-      return res.status(403).json({ message: "Sin permisos para ver KPIs financieros del campus" });
-    }
-    try {
-      const campusId = parseInt(req.params.campusId) || req.user?.campus_id;
-      if (!await checkCampusAccess(campusId, req.user, res)) return;
-      const [studentsRows, paymentsRows, chargesRows] = await Promise.all([
-        pool.query(`SELECT COUNT(*) as total FROM students WHERE campus_id = $1 AND status = 'activo'`, [campusId]),
-        pool.query(`SELECT COALESCE(SUM(p.monto_centavos),0) as total FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id WHERE s.campus_id=$1 AND ${schoolDateSQL("p.created_at")}>=date_trunc('month',${SCHOOL_TODAY_SQL}::timestamp)`, [campusId]),
-        // P8: la mora se mide sobre la cartera pendiente única (saldo neto de cargos abiertos).
-        pool.query(`SELECT COALESCE(SUM(b.saldo_centavos),0) AS total, COUNT(*) AS cnt FROM (${OPEN_BALANCES_SQL}) b JOIN students s ON s.id = b.student_id WHERE s.campus_id = $1 AND b.saldo_centavos > 0`, [campusId]),
-      ]);
-      const ingresosRaw = Number((paymentsRows.rows[0] as any)?.total || 0);
-      const pendienteRaw = Number((chargesRows.rows[0] as any)?.total || 0);
-      const totalRaw = ingresosRaw + pendienteRaw;
-      const tasaCobro = totalRaw > 0 ? Math.round((ingresosRaw / totalRaw) * 100) : 0;
-      const mora = totalRaw > 0 ? Math.round((pendienteRaw / totalRaw) * 100) : 0;
-
-      const [speiRows, cfdiRows] = await Promise.all([
-        pool.query(`SELECT COUNT(*) as cnt FROM bank_transactions WHERE campus_id = $1 AND estado_conciliacion = 'pendiente'`, [campusId]),
-        pool.query(`SELECT COUNT(*) as cnt FROM payments p JOIN charges c ON c.id=p.charge_id JOIN students s ON s.id=c.student_id LEFT JOIN invoices i ON i.payment_id=p.id WHERE s.campus_id=$1 AND i.id IS NULL`, [campusId]),
-      ]);
-
-      res.json({
-        resumen: {
-          facturado_mes: ingresosRaw,
-          tasa_cobro: tasaCobro,
-          mora,
-          estudiantes: Number((studentsRows.rows[0] as any)?.total || 0),
-          spei_pendientes: Number((speiRows.rows[0] as any)?.cnt || 0),
-          cfdi_pendientes: Number((cfdiRows.rows[0] as any)?.cnt || 0),
-          deudores_criticos: 0,
-          cuotas_vencidas: 0,
-          becas_por_vencer: 0,
-        },
-        tareas_hoy: [],
-        alertas: [],
-      });
-    } catch (error: any) {
-      res.status(500).json({ message: "Error interno del servidor" });
-    }
-  });
+  // El Centro de Comandos (GET /api/dashboard/comandos) vive en misc.ts; el manejador con :campusId se retiró (CMD-08).
 
   // ── 2. SEMÁFORO DE RIESGO ─────────────────────────────────────────────────
   app.get("/api/riesgo/semaforo/:campusId", authenticateToken, async (req: any, res) => {

@@ -59,9 +59,11 @@ afterAll(async () => {
   await pool.query(`DELETE FROM tenants WHERE id = ANY($1::int[])`, [[t1, t2]]);
 });
 
+// El Centro de Comandos ya no recibe campus en la URL (GET /api/dashboard/comandos toma el de la sesión): su alcance por escuela
+// y campus se prueba en comandos-tareas.test.ts (CMT-03 y CMT-05).
 const GET_BY_CAMPUS = (id: number) => [
   `/api/admin/dashboard/${id}`, `/api/admin/students/${id}`, `/api/admin/guardians/${id}`, `/api/admin/concepts/${id}`,
-  `/api/planes-pago/${id}`, `/api/calendario/eventos/${id}`, `/api/dashboard/comandos/${id}`, `/api/riesgo/semaforo/${id}`,
+  `/api/planes-pago/${id}`, `/api/calendario/eventos/${id}`, `/api/riesgo/semaforo/${id}`,
   `/api/conciliacion/transacciones/${id}`,
 ];
 

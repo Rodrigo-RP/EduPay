@@ -24,11 +24,19 @@
  * Roles SIN FINANCIAL.READ (bloqueados): auxiliar_contable, admisiones, asistente.
  *   → Bloqueo real, no ceremonial (a diferencia de CALENDAR.READ / DASHBOARD.READ).
  *
+ * Actualización del 30-dic-2026 (CMD-04 y CMD-08 de docs/REVISION-PANTALLAS-BITACORA.md):
+ *   - El manejador viejo GET /api/dashboard/comandos/:campusId se retiró; queda solo GET /api/dashboard/comandos
+ *     (el campus sale de la sesión). DCG-01 y DCG-03 ahora ejercen esa ruta.
+ *   - Por decisión de la usuaria auxiliar_contable sigue viendo el Centro de Comandos en el menú: la ruta admite a quien
+ *     tenga FISCAL.READ o FINANCIAL.READ y entrega cada dato solo con el permiso de su módulo (su cobertura está en
+ *     comandos-tareas.test.ts, CMT-06). Siguen bloqueados los roles sin ninguno de los dos: asistente y admisiones.
+ *
  * Tests:
- *   DCG-01  admisiones (sin FINANCIAL.READ) → 403 en canonical /:campusId
- *   DCG-02  admisiones (sin FINANCIAL.READ) → 403 en alias
- *   DCG-03  administrador_campus (con FINANCIAL.READ) → 200 + resumen en canonical
- *   DCG-04  administrador_campus (con FINANCIAL.READ) → 200 + resumen en alias
+ *   DCG-01  asistente (sin FISCAL.READ ni FINANCIAL.READ) → 403
+ *   DCG-02  admisiones (sin FISCAL.READ ni FINANCIAL.READ) → 403
+ *   DCG-03  administrador_campus (con FINANCIAL.READ) → 200 + resumen con las tareas como número
+ *   DCG-04  administrador_campus (con FINANCIAL.READ) → 200 + resumen
+ *   DCG-05  la ruta vieja con :campusId ya no existe (404)
  */
 
 import { describe, it, expect } from "vitest";
@@ -48,37 +56,45 @@ function makeToken(role: string): string {
   );
 }
 
-const tokenAdmisiones  = makeToken("admisiones");           // sin FINANCIAL.READ
+const tokenAdmisiones  = makeToken("admisiones");           // sin FINANCIAL.READ ni FISCAL.READ
+const tokenAsistente   = makeToken("asistente");            // sin FINANCIAL.READ ni FISCAL.READ
 const tokenAdminCampus = makeToken("administrador_campus"); // con FINANCIAL.READ
 
 const H = (tok: string) => ({ Authorization: `Bearer ${tok}` });
 
 describe("DCG — Guard FINANCIAL.READ en GET /api/dashboard/comandos", () => {
 
-  it("DCG-01: admisiones (sin FINANCIAL.READ) → 403 en canonical /:campusId", async () => {
-    const r = await fetch(`${BASE}/api/dashboard/comandos/${CAMPUS_ID}`, { headers: H(tokenAdmisiones) });
+  it("DCG-01: asistente (sin FISCAL.READ ni FINANCIAL.READ) → 403", async () => {
+    const r = await fetch(`${BASE}/api/dashboard/comandos`, { headers: H(tokenAsistente) });
     expect(r.status).toBe(403);
   });
 
-  it("DCG-02: admisiones (sin FINANCIAL.READ) → 403 en alias", async () => {
+  it("DCG-02: admisiones (sin FISCAL.READ ni FINANCIAL.READ) → 403", async () => {
     const r = await fetch(`${BASE}/api/dashboard/comandos`, { headers: H(tokenAdmisiones) });
     expect(r.status).toBe(403);
   });
 
-  it("DCG-03: administrador_campus (con FINANCIAL.READ) → 200 + resumen en canonical (regresión)", async () => {
-    const r    = await fetch(`${BASE}/api/dashboard/comandos/${CAMPUS_ID}`, { headers: H(tokenAdminCampus) });
+  it("DCG-03: administrador_campus (con FINANCIAL.READ) → 200 + resumen con las tareas como número (regresión)", async () => {
+    const r    = await fetch(`${BASE}/api/dashboard/comandos`, { headers: H(tokenAdminCampus) });
     const body = await r.json().catch(() => null);
     expect(r.status).toBe(200);
     expect(body).toHaveProperty("resumen");
-    expect(typeof body.resumen.facturado_mes).toBe("number");
+    for (const k of ["cfdi_pendientes", "spei_pendientes", "deudores_criticos", "cuotas_vencidas", "becas_por_vencer"]) {
+      expect(typeof body.resumen[k], k).toBe("number");
+    }
   });
 
-  it("DCG-04: administrador_campus (con FINANCIAL.READ) → 200 + resumen en alias (regresión)", async () => {
+  it("DCG-04: administrador_campus (con FINANCIAL.READ) → 200 + resumen (regresión)", async () => {
     const r    = await fetch(`${BASE}/api/dashboard/comandos`, { headers: H(tokenAdminCampus) });
     const body = await r.json().catch(() => null);
     expect(r.status).toBe(200);
     expect(body).toHaveProperty("resumen");
     expect(typeof body.resumen.facturado_mes).toBe("number");
+  });
+
+  it("DCG-05: la ruta vieja con :campusId ya no existe", async () => {
+    const r = await fetch(`${BASE}/api/dashboard/comandos/${CAMPUS_ID}`, { headers: H(tokenAdminCampus) });
+    expect(r.status).toBe(404);
   });
 
 });
